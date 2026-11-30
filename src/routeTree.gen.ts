@@ -16,6 +16,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiSageSyncRouteImport } from './routes/api/sage-sync'
 import { Route as ApiSageConnectorRouteImport } from './routes/api/sage-connector'
+import { Route as ApiOfferTranslationRouteImport } from './routes/api/offer-translation'
 import { Route as AuthenticatedDossiersRouteImport } from './routes/_authenticated/dossiers'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedClientsRouteImport } from './routes/_authenticated/clients'
@@ -62,6 +63,11 @@ const ApiSageSyncRoute = ApiSageSyncRouteImport.update({
 const ApiSageConnectorRoute = ApiSageConnectorRouteImport.update({
   id: '/api/sage-connector',
   path: '/api/sage-connector',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOfferTranslationRoute = ApiOfferTranslationRouteImport.update({
+  id: '/api/offer-translation',
+  path: '/api/offer-translation',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedDossiersRoute = AuthenticatedDossiersRouteImport.update({
@@ -142,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/clients': typeof AuthenticatedClientsRouteWithChildren
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/dossiers': typeof AuthenticatedDossiersRouteWithChildren
+  '/api/offer-translation': typeof ApiOfferTranslationRoute
   '/api/sage-connector': typeof ApiSageConnectorRoute
   '/api/sage-sync': typeof ApiSageSyncRoute
   '/clients/$id': typeof AuthenticatedClientsIdRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/offer-translation': typeof ApiOfferTranslationRoute
   '/api/sage-connector': typeof ApiSageConnectorRoute
   '/api/sage-sync': typeof ApiSageSyncRoute
   '/clients/$id': typeof AuthenticatedClientsIdRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/_authenticated/clients': typeof AuthenticatedClientsRouteWithChildren
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/dossiers': typeof AuthenticatedDossiersRouteWithChildren
+  '/api/offer-translation': typeof ApiOfferTranslationRoute
   '/api/sage-connector': typeof ApiSageConnectorRoute
   '/api/sage-sync': typeof ApiSageSyncRoute
   '/_authenticated/clients/$id': typeof AuthenticatedClientsIdRoute
@@ -207,6 +216,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/dashboard'
     | '/dossiers'
+    | '/api/offer-translation'
     | '/api/sage-connector'
     | '/api/sage-sync'
     | '/clients/$id'
@@ -226,6 +236,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/admin'
     | '/dashboard'
+    | '/api/offer-translation'
     | '/api/sage-connector'
     | '/api/sage-sync'
     | '/clients/$id'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/_authenticated/clients'
     | '/_authenticated/dashboard'
     | '/_authenticated/dossiers'
+    | '/api/offer-translation'
     | '/api/sage-connector'
     | '/api/sage-sync'
     | '/_authenticated/clients/$id'
@@ -267,6 +279,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   InstallRoute: typeof InstallRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ApiOfferTranslationRoute: typeof ApiOfferTranslationRoute
   ApiSageConnectorRoute: typeof ApiSageConnectorRoute
   ApiSageSyncRoute: typeof ApiSageSyncRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -324,6 +337,13 @@ declare module '@tanstack/react-router' {
       path: '/api/sage-connector'
       fullPath: '/api/sage-connector'
       preLoaderRoute: typeof ApiSageConnectorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/offer-translation': {
+      id: '/api/offer-translation'
+      path: '/api/offer-translation'
+      fullPath: '/api/offer-translation'
+      preLoaderRoute: typeof ApiOfferTranslationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/dossiers': {
@@ -473,6 +493,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   InstallRoute: InstallRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ApiOfferTranslationRoute: ApiOfferTranslationRoute,
   ApiSageConnectorRoute: ApiSageConnectorRoute,
   ApiSageSyncRoute: ApiSageSyncRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
