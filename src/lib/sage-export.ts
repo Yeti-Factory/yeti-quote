@@ -16,6 +16,7 @@ import {
 } from "@/lib/calculs/types";
 import { saveFileToDossierWorkspace } from "@/lib/dossier-workspace";
 import { isStandsOptionSection, isStandsTransportSection } from "@/lib/calculs/stands";
+import { commercialUnitPriceFor } from "@/lib/calculs/commercial-pricing";
 
 export type SageExportRow = {
   reference: string;
@@ -279,6 +280,7 @@ function buildStandardRows(params: {
   const quantity = scenarioQuantity(scenario);
   const quantiteMarge = payload?.quantites?.[scenarioIndex]?.margePct ?? null;
   const defaultMarge = Number(payload?.params?.coef_marge_pct) || 0;
+  const commercialUnitPrice = commercialUnitPriceFor(scenario);
   let mainRows: SageExportRow[] = [];
   const optionRows: SageExportRow[] = [];
 
@@ -297,7 +299,7 @@ function buildStandardRows(params: {
       designation: cleanText(line?.libelle || `${isOption ? "Option" : "Prestation"} ${index + 1}`),
       description: cleanText(line?.descriptif),
       quantity,
-      unitPrice: unit,
+      unitPrice: commercialUnitPrice(unit, lineBase),
       option: isOption,
     });
   }
@@ -311,7 +313,7 @@ function buildStandardRows(params: {
     designation: "Transport",
     description: "",
     quantity,
-    unitPrice: tpUnit * (1 + tpMarge / 100),
+    unitPrice: commercialUnitPrice(tpUnit * (1 + tpMarge / 100), tpUnit),
   });
 
   const outillageUnit = Number(scenario.outillageUnit) || 0;
@@ -323,7 +325,7 @@ function buildStandardRows(params: {
     designation: "Outillage",
     description: "",
     quantity,
-    unitPrice: outillageUnit * (1 + outillageMarge / 100),
+    unitPrice: commercialUnitPrice(outillageUnit * (1 + outillageMarge / 100), outillageUnit),
   });
 
   const sourcingUnit = Number(scenario.commissionSourcingUnit) || 0;
@@ -335,16 +337,7 @@ function buildStandardRows(params: {
     designation: "Commission sourcing",
     description: "",
     quantity,
-    unitPrice: sourcingUnit * (1 + sourcingMarge / 100),
-  });
-  addCalculatedRow(mainRows, {
-    dossier,
-    meta,
-    codeArticle: "YQ-SUIVI",
-    designation: "Coordination / suivi projet",
-    description: "",
-    quantity,
-    unitPrice: Number(scenario.commissionRapporteurUnit) || 0,
+    unitPrice: commercialUnitPrice(sourcingUnit * (1 + sourcingMarge / 100), sourcingUnit),
   });
 
   const optionsTotal = optionRows.reduce((sum, row) => sum + row.montantHT, 0);
@@ -388,6 +381,8 @@ function buildContraRows(params: {
   const quantiteMarge = quantiteRow?.margePct ?? null;
   const quantiteConfirmed = quantiteRow?.margeConfirmed;
   const coefContra = Number(payload?.params?.coef_contra_pct) || 0;
+  const contraFactor = 1 + coefContra / 100;
+  const commercialUnitPrice = commercialUnitPriceFor(scenario);
   const margeFor = (m: number | null | undefined, c: boolean | undefined) =>
     resolveContraMargePct(m, c, quantiteMarge, quantiteConfirmed);
   let mainRows: SageExportRow[] = [];
@@ -413,7 +408,7 @@ function buildContraRows(params: {
       ),
       description: cleanText(line?.descriptif),
       quantity,
-      unitPrice: unit,
+      unitPrice: commercialUnitPrice(unit, lineBase * contraFactor),
       option: isOption,
     });
   }
@@ -435,7 +430,7 @@ function buildContraRows(params: {
       ),
       description: cleanText(line?.descriptif),
       quantity,
-      unitPrice: unit,
+      unitPrice: commercialUnitPrice(unit, share * contraFactor),
       option: isOption,
     });
   }
@@ -452,7 +447,10 @@ function buildContraRows(params: {
     designation: "Transport",
     description: "",
     quantity,
-    unitPrice: pvFromContraSharedRaw(tpUnit, coefContra, tpMarge),
+    unitPrice: commercialUnitPrice(
+      pvFromContraSharedRaw(tpUnit, coefContra, tpMarge),
+      tpUnit * contraFactor,
+    ),
   });
 
   const outillageUnit = Number(scenario.outillageUnit) || 0;
@@ -464,8 +462,12 @@ function buildContraRows(params: {
     designation: "Outillage",
     description: "",
     quantity,
-    unitPrice: pvFromContraSharedRaw(outillageUnit, coefContra, outillageMarge),
+    unitPrice: commercialUnitPrice(
+      pvFromContraSharedRaw(outillageUnit, coefContra, outillageMarge),
+      outillageUnit * contraFactor,
+    ),
   });
+  const sourcingUnit = Number(scenario.commissionSourcingUnit) || 0;
   addCalculatedRow(mainRows, {
     dossier,
     meta,
@@ -473,16 +475,7 @@ function buildContraRows(params: {
     designation: "Commission sourcing",
     description: "",
     quantity,
-    unitPrice: Number(scenario.commissionSourcingUnit) || 0,
-  });
-  addCalculatedRow(mainRows, {
-    dossier,
-    meta,
-    codeArticle: "YQ-SUIVI",
-    designation: "Coordination / suivi projet",
-    description: "",
-    quantity,
-    unitPrice: Number(scenario.commissionRapporteurUnit) || 0,
+    unitPrice: commercialUnitPrice(sourcingUnit, sourcingUnit),
   });
 
   const optionsTotal = optionRows.reduce((sum, row) => sum + row.montantHT, 0);
@@ -583,19 +576,6 @@ function buildStandRows(params: {
       option: isOption,
     });
   });
-
-  const coordination = Number(scenario.commissionRapporteurUnit) || 0;
-  if (Math.abs(coordination) > 0.005) {
-    addCalculatedRow(mainRows, {
-      dossier,
-      meta,
-      codeArticle: "YQ-SUIVI",
-      designation: "Coordination / suivi projet",
-      description: "",
-      quantity,
-      unitPrice: coordination,
-    });
-  }
 
   const optionsTotal = optionRows.reduce((sum, row) => sum + row.montantHT, 0);
   const mainTotal = (Number(scenario.totalCA) || 0) - optionsTotal;

@@ -474,26 +474,14 @@ export function StandsForm({
                 </td>
               </tr>
               {primaryScenario && (
-                <>
-                  {Math.abs(primaryScenario.commissionRapporteurTotal) > 0.005 && (
-                    <tr className="bg-muted/40 font-semibold">
-                      <td className="px-3 py-2.5">Coordination / suivi projet</td>
-                      <td />
-                      <td />
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {fmtEUR(primaryScenario.commissionRapporteurTotal)}
-                      </td>
-                    </tr>
-                  )}
-                  <tr className="bg-primary/10 font-bold border-t-2 border-primary/40">
-                    <td className="px-3 py-2.5">Total HT</td>
-                    <td />
-                    <td />
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {fmtEUR(primaryScenario.totalCA)}
-                    </td>
-                  </tr>
-                </>
+                <tr className="bg-primary/10 font-bold border-t-2 border-primary/40">
+                  <td className="px-3 py-2.5">Total HT</td>
+                  <td />
+                  <td />
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    {fmtEUR(primaryScenario.totalCA)}
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>

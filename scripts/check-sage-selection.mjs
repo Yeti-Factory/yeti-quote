@@ -157,6 +157,93 @@ try {
     ],
   );
 
+  const { calculerStandard, STANDARD_DEFAULTS } = await server.ssrLoadModule(
+    "/src/lib/calculs/standard.ts",
+  );
+  const { calculerContra, CONTRA_DEFAULTS } = await server.ssrLoadModule(
+    "/src/lib/calculs/contra.ts",
+  );
+  const { calculerStands, STANDS_DEFAULTS } = await server.ssrLoadModule(
+    "/src/lib/calculs/stands.ts",
+  );
+  const commissionCases = [
+    {
+      type: "standard",
+      calculate: calculerStandard,
+      payload: {
+        quantites: [{ qty: 2 }],
+        achatsPrincipaux: params.payload.achatsPrincipaux,
+        params: { ...STANDARD_DEFAULTS, coef_marge_pct: 0, commission_sourcing: false },
+      },
+    },
+    {
+      type: "contra",
+      calculate: calculerContra,
+      payload: {
+        quantites: [{ qty: 2 }],
+        achatsContra: params.payload.achatsPrincipaux,
+        forfaitsContra: [{ libelle: "Forfait montage", montantGlobal: 500 }],
+        params: { ...CONTRA_DEFAULTS, commission_sourcing: false },
+      },
+    },
+    {
+      type: "stands",
+      calculate: calculerStands,
+      payload: {
+        quantites: [{ qty: 2 }, { qty: 3 }],
+        sections: [
+          {
+            libelle: "Structure",
+            lignes: [
+              { libelle: "Structure", prixUnitaire: 100 },
+              { libelle: "Éclairage", prixUnitaire: 50, quantitesActives: [true, false] },
+            ],
+          },
+          {
+            libelle: "Options",
+            lignes: [{ libelle: "Écran", prixUnitaire: 25 }],
+          },
+        ],
+        params: { ...STANDS_DEFAULTS, coef_marge_pct: 0 },
+      },
+    },
+  ];
+  for (const { type, calculate, payload } of commissionCases) {
+    const quote = { ...params, dossier: { ...params.dossier, type } };
+    const withCommission = (rate) => {
+      const input = {
+        ...payload,
+        params: { ...payload.params, frais_fixes_pct: 4, commission_rapporteur_pct: rate },
+      };
+      return { ...quote, payload: input, output: calculate(input) };
+    };
+    const withoutCommission = buildSageQuoteRows(withCommission(0));
+    const pricedQuote = withCommission(10);
+    const withCommissionRows = buildSageQuoteRows(pricedQuote);
+    assert.deepEqual(
+      withCommissionRows.map((row) => row.designation),
+      withoutCommission.map((row) => row.designation),
+      type,
+    );
+    withCommissionRows.forEach((row, index) => {
+      assert.ok(row.prixUnitaireHT > withoutCommission[index].prixUnitaireHT, row.designation);
+    });
+    const total = withCommissionRows.reduce((sum, row) => sum + row.montantHT, 0);
+    assert.ok(Math.abs(total - pricedQuote.output.scenarios[0].totalCA) < 1e-8, type);
+
+    const csv = makeSageQuoteCsv({
+      ...pricedQuote,
+      options: { selectedLineNumbers: [1], includeDescriptions: false },
+    });
+    const article = csv.split("\r\n").filter((line) => line.startsWith("L\t"));
+    assert.equal(article.length, 1, type);
+    assert.equal(
+      Number(article[0].split("\t")[10]),
+      Number(withCommissionRows[0].prixUnitaireHT.toFixed(2)),
+      type,
+    );
+  }
+
   console.log("Sage selection export checks passed.");
 } finally {
   await server.close();
