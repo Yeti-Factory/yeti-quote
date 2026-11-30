@@ -43,6 +43,7 @@ import { formatClientGreetingName } from "@/lib/client-contact";
 import { calculateCarbonEstimate, type CarbonEstimateResult } from "@/lib/carbon";
 import { fmtEUR } from "@/lib/format";
 import { isStandsOptionSection, isStandsTransportSection } from "@/lib/calculs/stands";
+import { commercialUnitPriceFor } from "@/lib/calculs/commercial-pricing";
 
 type OfferRow = {
   rowKey?: string;
@@ -514,17 +515,6 @@ function buildStandardRows(
     "standard-sourcing-commission",
   );
 
-  addRow(
-    rows,
-    "Commission rapporteur",
-    quantite,
-    Number(scenario.commissionRapporteurUnit) || 0,
-    [],
-    false,
-    0,
-    "standard-referrer-commission",
-  );
-
   return rows;
 }
 
@@ -696,17 +686,6 @@ function buildContraRows(
     Number(scenario.commissionSourcingUnit) || 0,
     "contra-sourcing-commission",
   );
-  addRow(
-    rows,
-    "Commission rapporteur",
-    quantite,
-    Number(scenario.commissionRapporteurUnit) || 0,
-    [],
-    false,
-    0,
-    "contra-referrer-commission",
-  );
-
   return rows;
 }
 
@@ -747,10 +726,10 @@ function buildStandRows(
           rows,
           designation,
           quantite,
-          Number(result?.pvTotalHorsFrais ?? result?.pvTotal) || 0,
+          Number(result?.pvTotal) || 0,
           buildOptionRowDetails(line),
           groupIsOption,
-          Number(result?.achat) || 0,
+          0,
           `stands-${index}-${lineIndex}`,
         );
       }
@@ -772,20 +751,13 @@ function buildStandRows(
       rows,
       isGlobalTransport ? "Transport" : groupLabel,
       quantite,
-      Number(group?.pvTotalHorsFrais ?? group?.pvTotal) || 0,
+      Number(group?.pvTotal) || 0,
       details,
       groupIsOption,
-      Number(group?.achatTotal) || 0,
+      0,
       isGlobalTransport ? "stands-global-transport" : `stands-group-${index}`,
     );
   }
-
-  addRow(
-    rows,
-    "Coordination / suivi projet",
-    quantite,
-    Number(scenario.commissionRapporteurUnit) || 0,
-  );
 
   return rows;
 }
@@ -799,42 +771,20 @@ function buildOfferRows(
   primaryDesignation?: string,
   detailedMainRows = false,
 ) {
-  if (type === "standard")
-    return buildStandardRows(
-      payload,
-      scenario,
-      scenarioIndex,
-      primaryDesignation,
-      detailedMainRows,
-    );
-  if (type === "contra")
-    return buildContraRows(payload, scenario, scenarioIndex, primaryDesignation, detailedMainRows);
   if (type === "stands")
     return buildStandRows(payload, output, scenario, scenarioIndex, detailedMainRows);
-  return [];
-}
 
-function distributeFixedFees(rows: OfferRow[], scenario: any) {
-  const fixedFees = Number(scenario.fraisFixes) || 0;
-  if (Math.abs(fixedFees) < 0.005) return rows;
+  const buildRows =
+    type === "standard" ? buildStandardRows : type === "contra" ? buildContraRows : null;
+  if (!buildRows) return [];
 
-  const bases = rows.map((row) => {
-    const quantity = Number(row.quantity) || 0;
-    const basisUnit = Number(row.fixedFeesBasisUnit) || 0;
-    return quantity > 0 && basisUnit > 0 ? basisUnit * quantity : 0;
-  });
-  const totalBasis = bases.reduce((sum, value) => sum + value, 0);
-  if (totalBasis <= 0) return rows;
-
-  return rows.map((row, index) => {
-    const quantity = Number(row.quantity) || 0;
-    if (quantity <= 0 || bases[index] <= 0) return row;
-    const fixedFeesShare = fixedFees * (bases[index] / totalBasis);
-    return {
+  const commercialUnitPrice = commercialUnitPriceFor(scenario);
+  return buildRows(payload, scenario, scenarioIndex, primaryDesignation, detailedMainRows).map(
+    (row) => ({
       ...row,
-      unitPrice: row.unitPrice + fixedFeesShare / quantity,
-    };
-  });
+      unitPrice: commercialUnitPrice(row.unitPrice, row.fixedFeesBasisUnit ?? 0),
+    }),
+  );
 }
 
 function reconcileRows(rows: OfferRow[], scenario: any) {
@@ -1023,10 +973,7 @@ function buildScenarioSummary(
     primaryDesignation,
     detailedMainRows,
   );
-  return summarizeRows(
-    reconcileRows(distributeFixedFees(rawRows, item.scenario), item.scenario),
-    item.scenario,
-  );
+  return summarizeRows(reconcileRows(rawRows, item.scenario), item.scenario);
 }
 
 function buildPlainRows(rows: OfferRow[], showLineSubtotals: boolean) {
@@ -2317,7 +2264,7 @@ export function OfferEmailDialog({
       "Base",
       detailedMainRows,
     );
-    const rows = reconcileRows(distributeFixedFees(rawRows, scenario), scenario);
+    const rows = reconcileRows(rawRows, scenario);
     const mainRows = rows.filter((row) => !row.isOption);
     const optionRows = rows.filter((row) => row.isOption);
     const mainTotalHT = rowsTotal(mainRows);

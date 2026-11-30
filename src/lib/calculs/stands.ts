@@ -101,7 +101,7 @@ export type StandsGroupResult = {
   pvTotalHorsFrais: number;
   /** Quote-part de frais fixes ventilée sur ce groupe. */
   fraisFixes: number;
-  /** Prix vente affiché au client, frais fixes inclus. */
+  /** Prix de vente avec frais fixes et commission rapporteur. */
   pvTotal: number;
   lignes: Array<{
     active: boolean;
@@ -126,6 +126,7 @@ export type StandsExtra = {
 export function calculerStands(input: StandsInput): CalcOutput & { extra: StandsExtra } {
   const { sections, params } = input;
   const quantites = normalizeQuantites(input.quantites);
+  const rapporteurRate = params.commission_rapporteur_pct / 100;
 
   function buildGroupsForQuantity(quantityIndex: number) {
     const baseGroupes = sections.map((sec, index) => {
@@ -161,10 +162,15 @@ export function calculerStands(input: StandsInput): CalcOutput & { extra: Stands
         return {
           ...line,
           fraisFixes: lineFraisFixes,
-          pvTotal: line.pvTotalHorsFrais + lineFraisFixes,
+          pvTotal: line.pvTotalHorsFrais * (1 + rapporteurRate) + lineFraisFixes,
         };
       });
-      return { ...group, fraisFixes, pvTotal: group.pvTotalHorsFrais + fraisFixes, lignes };
+      return {
+        ...group,
+        fraisFixes,
+        pvTotal: lignes.reduce((sum, line) => sum + line.pvTotal, 0),
+        lignes,
+      };
     });
     return {
       groupes,
@@ -185,9 +191,9 @@ export function calculerStands(input: StandsInput): CalcOutput & { extra: Stands
     const achatsTotal = prixUnitaireAchat * Q;
     const fraisFixes = achatsTotal * (params.frais_fixes_pct / 100);
     const budgetNet = prixVenteNetUnit * Q;
-    const commRapUnit = prixVenteNetUnit * (params.commission_rapporteur_pct / 100);
+    const commRapUnit = prixVenteNetUnit * rapporteurRate;
     const commRapTotal = commRapUnit * Q;
-    const totalPrixUnitaire = groupData.totalPvGroupes + commRapUnit;
+    const totalPrixUnitaire = groupData.totalPvGroupes;
     const totalCA = totalPrixUnitaire * Q;
     // Les frais fixes sont un bonus ajouté au prix final : ils ne dégradent pas la marge affichée.
     const totalDepenses = achatsTotal + commRapTotal;
