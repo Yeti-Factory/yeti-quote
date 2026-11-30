@@ -67,13 +67,19 @@ export function formatClientContact(client: any) {
   return [prenom, nom].filter(Boolean).join(" ") || contact;
 }
 
-export function formatClientGreetingName(client: any, dossierContact?: unknown) {
+export function formatClientGreetingName(
+  client: any,
+  dossierContact?: unknown,
+  language: "fr" | "en" = "fr",
+) {
   const parsed = parseClientContact({
     ...client,
     contact: cleanText(dossierContact) || client?.contact,
   });
 
-  if (parsed.civilite === "monsieur" && parsed.nom) return `Monsieur ${parsed.nom}`;
-  if (parsed.civilite === "madame" && parsed.nom) return `Madame ${parsed.nom}`;
+  if (parsed.civilite === "monsieur" && parsed.nom)
+    return `${language === "en" ? "Mr" : "Monsieur"} ${parsed.nom}`;
+  if (parsed.civilite === "madame" && parsed.nom)
+    return `${language === "en" ? "Ms" : "Madame"} ${parsed.nom}`;
   return parsed.prenom || parsed.contact;
 }

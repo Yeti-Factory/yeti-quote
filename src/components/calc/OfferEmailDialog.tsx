@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Clipboard, FileDown, ImagePlus, Mail, X } from "lucide-react";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -42,6 +43,8 @@ import {
 import { formatClientGreetingName } from "@/lib/client-contact";
 import { calculateCarbonEstimate, type CarbonEstimateResult } from "@/lib/carbon";
 import { fmtEUR } from "@/lib/format";
+import { offerCopy, type OfferCopy, type OfferLanguage } from "@/lib/offer-language";
+import { getOfferTranslationTexts, translateOfferTexts } from "@/lib/offer-translation";
 import { isStandsOptionSection, isStandsTransportSection } from "@/lib/calculs/stands";
 import { commercialUnitPriceFor } from "@/lib/calculs/commercial-pricing";
 
@@ -120,8 +123,8 @@ function escapeHtml(value: unknown) {
     .replace(/'/g, "&#039;");
 }
 
-function formatDate(date = new Date()) {
-  return date.toLocaleDateString("fr-FR", {
+function formatDate(copy: OfferCopy, date = new Date()) {
+  return date.toLocaleDateString(copy.locale, {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -198,29 +201,31 @@ function buildMailImageRow(image: MailImage | null) {
     </tr>`;
 }
 
-function formatCarbon(value: number) {
-  return value.toLocaleString("fr-FR", {
+function formatCarbon(copy: OfferCopy, value: number) {
+  return value.toLocaleString(copy.locale, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
 }
 
 function buildCarbonPlainText(
+  copy: OfferCopy,
   carbon: CarbonEstimateResult | null,
   quantities: Array<{ label: string; quantity: number }>,
 ) {
   if (!carbon) return [];
   return [
-    `Estimation prévisionnelle de l’empreinte carbone : ${formatCarbon(carbon.kgCo2ePerSet)} kg CO₂e par ensemble livré.`,
+    `${copy.carbonTitle} : ${formatCarbon(copy, carbon.kgCo2ePerSet)} ${copy.carbonPerSet}.`,
     ...quantities.map(
       ({ label, quantity }) =>
-        `${label} : ${formatCarbon(carbon.kgCo2ePerSet * quantity)} kg CO₂e pour la commande.`,
+        `${label} : ${formatCarbon(copy, carbon.kgCo2ePerSet * quantity)} ${copy.carbonPerOrder}.`,
     ),
-    "Estimation indicative réalisée à partir du poids, des matières et des quantités renseignés.",
+    copy.carbonNote,
   ];
 }
 
 function buildCarbonHtmlRow(
+  copy: OfferCopy,
   carbon: CarbonEstimateResult | null,
   quantities: Array<{ label: string; quantity: number }>,
 ) {
@@ -228,17 +233,17 @@ function buildCarbonHtmlRow(
   const totals = quantities
     .map(
       ({ label, quantity }) =>
-        `<span style="display:inline-block;margin:4px 8px 0 0;padding:3px 7px;border-radius:999px;background:#ffffff;color:#166534;font-size:10.5px;">${escapeHtml(label)} : ${escapeHtml(formatCarbon(carbon.kgCo2ePerSet * quantity))} kg CO₂e</span>`,
+        `<span style="display:inline-block;margin:4px 8px 0 0;padding:3px 7px;border-radius:999px;background:#ffffff;color:#166534;font-size:10.5px;">${escapeHtml(label)} : ${escapeHtml(formatCarbon(copy, carbon.kgCo2ePerSet * quantity))} kg CO₂e</span>`,
     )
     .join("");
   return `<tr>
     <td style="padding:0 0 14px 0;">
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #a7d7b5;border-left:4px solid #16803c;background:#effaf2;font-family:${FONT};">
         <tr><td style="padding:10px 12px;color:#14532d;">
-          <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;">Estimation prévisionnelle de l’empreinte carbone</div>
-          <div style="margin-top:3px;font-size:15px;font-weight:800;">${escapeHtml(formatCarbon(carbon.kgCo2ePerSet))} kg CO₂e par ensemble livré</div>
+          <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;">${copy.carbonTitle}</div>
+          <div style="margin-top:3px;font-size:15px;font-weight:800;">${escapeHtml(formatCarbon(copy, carbon.kgCo2ePerSet))} ${copy.carbonPerSet}</div>
           <div>${totals}</div>
-          <div style="margin-top:6px;color:#3f684b;font-size:10.5px;">Estimation indicative réalisée à partir du poids, des matières et des quantités renseignés.</div>
+          <div style="margin-top:6px;color:#3f684b;font-size:10.5px;">${copy.carbonNote}</div>
         </td></tr>
       </table>
     </td>
@@ -274,18 +279,18 @@ function normalizeOfferCommonInfo(value: unknown): OfferCommonInfo | null {
   return { title, text };
 }
 
-function buildCommonOfferInfoPlainText(info: OfferCommonInfo | null) {
+function buildCommonOfferInfoPlainText(copy: OfferCopy, info: OfferCommonInfo | null) {
   if (!info) return [];
-  return [(info.title || "Informations communes").toUpperCase(), ...(info.text ? [info.text] : [])];
+  return [(info.title || copy.commonInfo).toUpperCase(), ...(info.text ? [info.text] : [])];
 }
 
-function buildCommonOfferInfoHtmlRow(info: OfferCommonInfo | null) {
+function buildCommonOfferInfoHtmlRow(copy: OfferCopy, info: OfferCommonInfo | null) {
   if (!info) return "";
   return `<tr>
     <td style="padding:0 0 14px 0;">
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:4px solid ${YETI_ORANGE};background:#fffaf6;font-family:${FONT};">
         <tr><td style="padding:11px 12px;color:${MAIL_TEXT};">
-          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:${YETI_ORANGE};">${escapeHtml(info.title || "Informations communes")}</div>
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:${YETI_ORANGE};">${escapeHtml(info.title || copy.commonInfo)}</div>
           ${info.text ? `<div style="margin-top:7px;font-size:12px;line-height:1.45;">${multilineHtml(info.text)}</div>` : ""}
         </td></tr>
       </table>
@@ -293,78 +298,47 @@ function buildCommonOfferInfoHtmlRow(info: OfferCommonInfo | null) {
   </tr>`;
 }
 
-function buildPrototypePlainText(prototype: OfferPrototype | null) {
+function buildPrototypePlainText(copy: OfferCopy, prototype: OfferPrototype | null) {
   if (!prototype) return "";
   const lines = [
-    "PROTOTYPE",
-    `Prix du prototype : ${fmtEUR(prototype.priceHT)} HT (${fmtEUR(prototype.priceHT * 1.2)} TTC)`,
+    copy.prototype.toUpperCase(),
+    `${copy.prototypePrice} : ${copy.money(prototype.priceHT)} ${copy.net} (${copy.money(prototype.priceHT * 1.2)} ${copy.gross})`,
   ];
-  if (prototype.description) lines.push(`Descriptif : ${prototype.description}`);
-  if (prototype.comment) lines.push(`Commentaire : ${prototype.comment}`);
+  if (prototype.description) lines.push(`${copy.description} : ${prototype.description}`);
+  if (prototype.comment) lines.push(`${copy.comment} : ${prototype.comment}`);
   return lines.join("\n");
 }
 
-function buildPrototypeHtmlRow(prototype: OfferPrototype | null) {
+function buildPrototypeHtmlRow(copy: OfferCopy, prototype: OfferPrototype | null) {
   if (!prototype) return "";
   return `<tr>
     <td style="padding:16px 0 0 0;">
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:4px solid ${YETI_ORANGE};background:#fffaf6;font-family:${FONT};">
         <tr><td style="padding:11px 12px;color:${MAIL_TEXT};">
-          <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:${YETI_ORANGE};">Prototype</div>
-          <div style="margin-top:3px;font-size:15px;font-weight:800;">${escapeHtml(fmtEUR(prototype.priceHT))} HT <span style="font-size:11px;font-weight:500;color:${MAIL_MUTED};">(${escapeHtml(fmtEUR(prototype.priceHT * 1.2))} TTC)</span></div>
-          ${prototype.description ? `<div style="margin-top:8px;font-size:12px;"><strong>Descriptif :</strong><br />${multilineHtml(prototype.description)}</div>` : ""}
-          ${prototype.comment ? `<div style="margin-top:7px;font-size:11px;color:${MAIL_MUTED};"><strong>Commentaire :</strong><br />${multilineHtml(prototype.comment)}</div>` : ""}
+          <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:${YETI_ORANGE};">${copy.prototype}</div>
+          <div style="margin-top:3px;font-size:15px;font-weight:800;">${escapeHtml(copy.money(prototype.priceHT))} ${copy.net} <span style="font-size:11px;font-weight:500;color:${MAIL_MUTED};">(${escapeHtml(copy.money(prototype.priceHT * 1.2))} ${copy.gross})</span></div>
+          ${prototype.description ? `<div style="margin-top:8px;font-size:12px;"><strong>${copy.description} :</strong><br />${multilineHtml(prototype.description)}</div>` : ""}
+          ${prototype.comment ? `<div style="margin-top:7px;font-size:11px;color:${MAIL_MUTED};"><strong>${copy.comment} :</strong><br />${multilineHtml(prototype.comment)}</div>` : ""}
         </td></tr>
       </table>
     </td>
   </tr>`;
 }
 
-function appendPrototypePlainText(plainText: string, prototype: OfferPrototype | null) {
-  const block = buildPrototypePlainText(prototype);
-  if (!block) return plainText;
-
-  const markers = ["\nConditions :\n", "\nCette offre est indicative et valable 8 jours,"];
-  const insertionIndex = markers
-    .map((marker) => plainText.indexOf(marker))
-    .filter((index) => index >= 0)
-    .sort((left, right) => left - right)[0];
-
-  if (insertionIndex === undefined) return `${plainText.trimEnd()}\n\n${block}`;
-  return `${plainText.slice(0, insertionIndex).trimEnd()}\n\n${block}\n${plainText.slice(insertionIndex).trimStart()}`;
+function buildOfferContactName(dossier: any, language: OfferLanguage) {
+  return formatClientGreetingName(dossier?.clients ?? {}, dossier?.contact, language);
 }
 
-function appendPrototypeHtml(html: string, prototype: OfferPrototype | null) {
-  const block = buildPrototypeHtmlRow(prototype);
-  if (!block) return html;
-
-  const conditionsLabel = ">Conditions</p>";
-  const conditionsIndex = html.indexOf(conditionsLabel);
-  const conditionsRowIndex = conditionsIndex >= 0 ? html.lastIndexOf("<tr>", conditionsIndex) : -1;
-  if (conditionsRowIndex >= 0) {
-    return `${html.slice(0, conditionsRowIndex)}${block}\n    ${html.slice(conditionsRowIndex)}`;
-  }
-
-  const closing = /<\/table>\s*<\/div>\s*$/;
-  return closing.test(html)
-    ? html.replace(closing, `${block}\n  </table>\n</div>`)
-    : `${html}${block}`;
-}
-
-function buildOfferContactName(dossier: any) {
-  return formatClientGreetingName(dossier?.clients ?? {}, dossier?.contact);
-}
-
-function buildLineDetail(line: any, fallback: string) {
-  const label = cleanLabel(line?.libelle, fallback)
+function buildLineDetail(copy: OfferCopy, line: any, fallback: string) {
+  const label = cleanLabel(copy.text(line?.libelle), fallback)
     .replace(/\s+composants?$/i, "")
     .trim();
-  const description = cleanLabel(line?.descriptif, "");
+  const description = copy.text(line?.descriptif);
   return description ? `${label}\n${description}` : label;
 }
 
-function buildOptionRowDetails(line: any) {
-  const description = cleanLabel(line?.descriptif, "");
+function buildOptionRowDetails(copy: OfferCopy, line: any) {
+  const description = copy.text(line?.descriptif);
   return description ? [description] : [];
 }
 
@@ -411,10 +385,11 @@ function addRow(
 }
 
 function buildStandardRows(
+  copy: OfferCopy,
   payload: any,
   scenario: any,
   scenarioIndex: number,
-  primaryDesignation = "Achats principaux",
+  primaryDesignation = copy.base,
   detailedMainRows = false,
 ): OfferRow[] {
   const rows: OfferRow[] = [];
@@ -433,14 +408,14 @@ function buildStandardRows(
     const lineBase = achat + transportLigneUnit;
     const marge = resolveLineMargePct(line, scenarioIndex, quantiteMarge, defaultMarge);
     const lineUnit = lineBase * (1 + marge / 100);
-    const lineDetail = buildLineDetail(line, `Prestation ${index + 1}`);
+    const lineDetail = buildLineDetail(copy, line, `${copy.item} ${index + 1}`);
     if (isOptionLine(line)) {
       addRow(
         optionRows,
-        cleanLabel(line?.libelle, `Option ${optionRows.length + 1}`),
+        cleanLabel(copy.text(line?.libelle), `${copy.option} ${optionRows.length + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(line),
+        buildOptionRowDetails(copy, line),
         true,
         lineBase,
         `standard-option-${index}`,
@@ -448,10 +423,10 @@ function buildStandardRows(
     } else if (detailedMainRows) {
       addRow(
         rows,
-        cleanLabel(line?.libelle, `Prestation ${index + 1}`),
+        cleanLabel(copy.text(line?.libelle), `${copy.item} ${index + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(line),
+        buildOptionRowDetails(copy, line),
         false,
         lineBase,
         `standard-main-${index}`,
@@ -480,7 +455,7 @@ function buildStandardRows(
   const tpMarge = Number(scenario.transportPackagingMargePct) || 0;
   addRow(
     rows,
-    "Transport",
+    copy.transport,
     quantite,
     tpUnit * (1 + tpMarge / 100),
     [],
@@ -493,7 +468,7 @@ function buildStandardRows(
   const outillageMarge = Number(scenario.outillageMargePct) || 0;
   addRow(
     rows,
-    "Outillage",
+    copy.tooling,
     quantite,
     outillageUnit * (1 + outillageMarge / 100),
     [],
@@ -506,7 +481,7 @@ function buildStandardRows(
   const sourcingMarge = resolveMargePct(null, quantiteMarge, defaultMarge);
   addRow(
     rows,
-    "Commission sourcing",
+    copy.sourcing,
     quantite,
     sourcingUnit * (1 + sourcingMarge / 100),
     [],
@@ -519,10 +494,11 @@ function buildStandardRows(
 }
 
 function buildContraRows(
+  copy: OfferCopy,
   rawPayload: any,
   scenario: any,
   scenarioIndex: number,
-  primaryDesignation = "Achats chez Contra",
+  primaryDesignation = copy.base,
   detailedMainRows = false,
 ): OfferRow[] {
   // Mêmes règles que le calcul : ligne confirmée > quantité confirmée > 25 %.
@@ -553,14 +529,17 @@ function buildContraRows(
       quantiteConfirmed,
     );
     const lineUnit = pvFromContraSharedRaw(lineBase, coefContra, margeYeti);
-    const lineDetail = buildLineDetail(line, `Prestation Contra ${index + 1}`);
+    const lineDetail = buildLineDetail(copy, line, `${copy.contraItem} ${index + 1}`);
     if (isOptionLine(line)) {
       addRow(
         optionsContraRows,
-        cleanLabel(line?.libelle, `Option Contra ${optionsContraRows.length + 1}`),
+        cleanLabel(
+          copy.text(line?.libelle),
+          `${copy.contraOption} ${optionsContraRows.length + 1}`,
+        ),
         quantite,
         lineUnit,
-        buildOptionRowDetails(line),
+        buildOptionRowDetails(copy, line),
         true,
         lineBase * contraFactor,
         `contra-option-${index}`,
@@ -568,10 +547,10 @@ function buildContraRows(
     } else if (detailedMainRows) {
       addRow(
         rows,
-        cleanLabel(line?.libelle, `Prestation Contra ${index + 1}`),
+        cleanLabel(copy.text(line?.libelle), `${copy.contraItem} ${index + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(line),
+        buildOptionRowDetails(copy, line),
         false,
         lineBase * contraFactor,
         `contra-main-${index}`,
@@ -604,14 +583,17 @@ function buildContraRows(
     const share = quantite > 0 ? (Number(line?.montantGlobal) || 0) / quantite : 0;
     const margeYeti = margeFor(line?.margePct, line?.margeConfirmed);
     const lineUnit = pvFromContraSharedRaw(share, coefContra, margeYeti);
-    const lineDetail = buildLineDetail(line, `Forfait Contra ${index + 1}`);
+    const lineDetail = buildLineDetail(copy, line, `${copy.fixedFee} ${index + 1}`);
     if (isOptionLine(line)) {
       addRow(
         optionsForfaitsRows,
-        cleanLabel(line?.libelle, `Option forfaitaire ${optionsForfaitsRows.length + 1}`),
+        cleanLabel(
+          copy.text(line?.libelle),
+          `${copy.fixedOption} ${optionsForfaitsRows.length + 1}`,
+        ),
         quantite,
         lineUnit,
-        buildOptionRowDetails(line),
+        buildOptionRowDetails(copy, line),
         true,
         share * contraFactor,
         `forfait-option-${index}`,
@@ -619,10 +601,10 @@ function buildContraRows(
     } else if (detailedMainRows) {
       addRow(
         rows,
-        cleanLabel(line?.libelle, `Forfait Contra ${index + 1}`),
+        cleanLabel(copy.text(line?.libelle), `${copy.fixedFee} ${index + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(line),
+        buildOptionRowDetails(copy, line),
         false,
         share * contraFactor,
         `contra-forfait-${index}`,
@@ -636,7 +618,7 @@ function buildContraRows(
   if (!detailedMainRows) {
     addRow(
       rows,
-      "Forfaits Contra",
+      copy.fixedFees,
       quantite,
       forfaitsContraUnit,
       forfaitsContraDetails,
@@ -654,7 +636,7 @@ function buildContraRows(
   );
   addRow(
     rows,
-    "Transport",
+    copy.transport,
     quantite,
     pvFromContraSharedRaw(tpUnit, coefContra, tpMarge),
     [],
@@ -667,7 +649,7 @@ function buildContraRows(
   const outillageMarge = margeFor(payload?.outillage?.margePct, payload?.outillage?.margeConfirmed);
   addRow(
     rows,
-    "Outillage",
+    copy.tooling,
     quantite,
     pvFromContraSharedRaw(outillageUnit, coefContra, outillageMarge),
     [],
@@ -678,7 +660,7 @@ function buildContraRows(
 
   addRow(
     rows,
-    "Commission sourcing",
+    copy.sourcing,
     quantite,
     Number(scenario.commissionSourcingUnit) || 0,
     [],
@@ -690,6 +672,7 @@ function buildContraRows(
 }
 
 function buildStandRows(
+  copy: OfferCopy,
   payload: any,
   output: any,
   scenario: any,
@@ -705,20 +688,22 @@ function buildStandRows(
     const sectionLines = section?.lignes ?? [];
     const hasInputLines = sectionLines.length > 0;
     if (!hasInputLines && !(Number(group?.pvTotal) > 0)) continue;
-    const groupLabel = cleanLabel(
+    const sourceGroupLabel = cleanLabel(
       group?.libelle || payload?.sections?.[index]?.libelle,
-      `Groupe ${index + 1}`,
+      `${copy.group} ${index + 1}`,
     );
-    const groupIsOption = isStandsOptionSection(section, groupLabel);
+    const groupLabel = copy.standName(sourceGroupLabel, section?.libelle);
+    const groupIsOption = isStandsOptionSection(section, sourceGroupLabel);
     const isGlobalTransport =
-      section?.transportGlobal === true && isStandsTransportSection(section, groupLabel);
+      section?.transportGlobal === true && isStandsTransportSection(section, sourceGroupLabel);
 
     if (detailedMainRows && hasInputLines && !isGlobalTransport) {
       for (const [lineIndex, line] of sectionLines.entries()) {
         const result = group?.lignes?.[lineIndex];
         if (result?.active === false) continue;
-        const lineLabel = cleanLabel(line?.libelle, `Ligne ${lineIndex + 1}`);
+        const lineLabel = cleanLabel(copy.text(line?.libelle), `${copy.line} ${lineIndex + 1}`);
         const designation =
+          normalizeSearch(line?.libelle) === normalizeSearch(sourceGroupLabel) ||
           normalizeSearch(lineLabel) === normalizeSearch(groupLabel)
             ? groupLabel
             : `${groupLabel} — ${lineLabel}`;
@@ -727,7 +712,7 @@ function buildStandRows(
           designation,
           quantite,
           Number(result?.pvTotal) || 0,
-          buildOptionRowDetails(line),
+          buildOptionRowDetails(copy, line),
           groupIsOption,
           0,
           `stands-${index}-${lineIndex}`,
@@ -742,14 +727,18 @@ function buildStandRows(
             .map((line: any, lineIndex: number) =>
               group?.lignes?.[lineIndex]?.active === false
                 ? null
-                : buildLineDetail(line, `${groupLabel} - ligne ${lineIndex + 1}`),
+                : buildLineDetail(
+                    copy,
+                    line,
+                    `${groupLabel} - ${copy.line.toLowerCase()} ${lineIndex + 1}`,
+                  ),
             )
             .filter((detail: string | null): detail is string => detail !== null)
         : [];
 
     addRow(
       rows,
-      isGlobalTransport ? "Transport" : groupLabel,
+      isGlobalTransport ? copy.transport : groupLabel,
       quantite,
       Number(group?.pvTotal) || 0,
       details,
@@ -763,6 +752,7 @@ function buildStandRows(
 }
 
 function buildOfferRows(
+  copy: OfferCopy,
   type: string,
   payload: any,
   output: any,
@@ -772,19 +762,24 @@ function buildOfferRows(
   detailedMainRows = false,
 ) {
   if (type === "stands")
-    return buildStandRows(payload, output, scenario, scenarioIndex, detailedMainRows);
+    return buildStandRows(copy, payload, output, scenario, scenarioIndex, detailedMainRows);
 
   const buildRows =
     type === "standard" ? buildStandardRows : type === "contra" ? buildContraRows : null;
   if (!buildRows) return [];
 
   const commercialUnitPrice = commercialUnitPriceFor(scenario);
-  return buildRows(payload, scenario, scenarioIndex, primaryDesignation, detailedMainRows).map(
-    (row) => ({
-      ...row,
-      unitPrice: commercialUnitPrice(row.unitPrice, row.fixedFeesBasisUnit ?? 0),
-    }),
-  );
+  return buildRows(
+    copy,
+    payload,
+    scenario,
+    scenarioIndex,
+    primaryDesignation,
+    detailedMainRows,
+  ).map((row) => ({
+    ...row,
+    unitPrice: commercialUnitPrice(row.unitPrice, row.fixedFeesBasisUnit ?? 0),
+  }));
 }
 
 function reconcileRows(rows: OfferRow[], scenario: any) {
@@ -830,7 +825,11 @@ function rowsRawTotal(rows: OfferRow[]) {
 }
 
 function isToolingRow(row: OfferRow) {
-  return normalizeSearch(row.designation) === "outillage";
+  return (
+    row.rowKey === "standard-tooling" ||
+    row.rowKey === "contra-tooling" ||
+    normalizeSearch(row.designation) === "outillage"
+  );
 }
 
 function isTransportPackagingRow(row: OfferRow) {
@@ -868,18 +867,20 @@ function prepareGlobalTransportSummaries(
   return { summaries: adjusted, globalTransportHT };
 }
 
-function buildGlobalTransportPlainText(amount: number) {
-  return Math.abs(amount) > 0.005 ? `Transport : montant global HT ${fmtEUR(amount)}` : "";
+function buildGlobalTransportPlainText(copy: OfferCopy, amount: number) {
+  return Math.abs(amount) > 0.005
+    ? `${copy.transport} : ${copy.globalAmount} ${copy.money(amount)}`
+    : "";
 }
 
-function buildGlobalTransportHtmlRow(amount: number) {
+function buildGlobalTransportHtmlRow(copy: OfferCopy, amount: number) {
   if (Math.abs(amount) <= 0.005) return "";
   return `<tr>
     <td style="padding:0 0 14px 0;">
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:4px solid ${YETI_ORANGE};background:#fffaf6;font-family:${FONT};">
         <tr>
-          <td style="padding:10px 12px;color:${MAIL_TEXT};font-size:12px;font-weight:700;">Transport — montant global HT</td>
-          <td style="padding:10px 12px;text-align:right;color:${YETI_ORANGE};font-size:15px;font-weight:800;white-space:nowrap;">${escapeHtml(fmtEUR(amount))}</td>
+          <td style="padding:10px 12px;color:${MAIL_TEXT};font-size:12px;font-weight:700;">${copy.transport} — ${copy.globalAmount}</td>
+          <td style="padding:10px 12px;text-align:right;color:${YETI_ORANGE};font-size:15px;font-weight:800;white-space:nowrap;">${escapeHtml(copy.money(amount))}</td>
         </tr>
       </table>
     </td>
@@ -915,25 +916,27 @@ function prepareToolingSummaries(
   return { summaries: adjusted, globalToolingHT };
 }
 
-function buildGlobalToolingPlainText(amount: number) {
-  return Math.abs(amount) > 0.005 ? `Outillage : montant global HT ${fmtEUR(amount)}` : "";
+function buildGlobalToolingPlainText(copy: OfferCopy, amount: number) {
+  return Math.abs(amount) > 0.005
+    ? `${copy.tooling} : ${copy.globalAmount} ${copy.money(amount)}`
+    : "";
 }
 
-function buildGlobalToolingHtmlRow(amount: number) {
+function buildGlobalToolingHtmlRow(copy: OfferCopy, amount: number) {
   if (Math.abs(amount) <= 0.005) return "";
   return `<tr>
     <td style="padding:0 0 14px 0;">
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:4px solid ${YETI_ORANGE};background:#fffaf6;font-family:${FONT};">
         <tr>
-          <td style="padding:10px 12px;color:${MAIL_TEXT};font-size:12px;font-weight:700;">Outillage — montant global HT</td>
-          <td style="padding:10px 12px;text-align:right;color:${YETI_ORANGE};font-size:15px;font-weight:800;white-space:nowrap;">${escapeHtml(fmtEUR(amount))}</td>
+          <td style="padding:10px 12px;color:${MAIL_TEXT};font-size:12px;font-weight:700;">${copy.tooling} — ${copy.globalAmount}</td>
+          <td style="padding:10px 12px;text-align:right;color:${YETI_ORANGE};font-size:15px;font-weight:800;white-space:nowrap;">${escapeHtml(copy.money(amount))}</td>
         </tr>
       </table>
     </td>
   </tr>`;
 }
 
-function summarizeRows(rows: OfferRow[], scenario: any): OfferScenarioSummary {
+function summarizeRows(copy: OfferCopy, rows: OfferRow[], scenario: any): OfferScenarioSummary {
   const quantity = Number(scenario.quantite) || 0;
   const mainRows = rows.filter((row) => !row.isOption);
   const optionRows = rows.filter((row) => row.isOption);
@@ -945,7 +948,7 @@ function summarizeRows(rows: OfferRow[], scenario: any): OfferScenarioSummary {
 
   return {
     quantity,
-    label: `Qté ${quantity.toLocaleString("fr-FR")}`,
+    label: `${copy.qty} ${quantity.toLocaleString(copy.locale)}`,
     mainRows,
     optionRows,
     mainTotalHT,
@@ -957,6 +960,7 @@ function summarizeRows(rows: OfferRow[], scenario: any): OfferScenarioSummary {
 }
 
 function buildScenarioSummary(
+  copy: OfferCopy,
   type: string,
   payload: any,
   output: any,
@@ -965,6 +969,7 @@ function buildScenarioSummary(
   detailedMainRows = false,
 ) {
   const rawRows = buildOfferRows(
+    copy,
     type,
     payload,
     output,
@@ -973,12 +978,12 @@ function buildScenarioSummary(
     primaryDesignation,
     detailedMainRows,
   );
-  return summarizeRows(reconcileRows(rawRows, item.scenario), item.scenario);
+  return summarizeRows(copy, reconcileRows(rawRows, item.scenario), item.scenario);
 }
 
-function buildPlainRows(rows: OfferRow[], showLineSubtotals: boolean) {
+function buildPlainRows(copy: OfferCopy, rows: OfferRow[], showLineSubtotals: boolean) {
   return rows.flatMap((row) => [
-    `- ${row.designation} - qté ${row.quantity.toLocaleString("fr-FR")} - PU HT ${fmtEUR(row.unitPrice)}${showLineSubtotals ? ` - Sous-total HT ${fmtEUR(rowTotal(row))}` : ""}`,
+    `- ${row.designation} - ${copy.qtyShort} ${row.quantity.toLocaleString(copy.locale)} - ${copy.unitPriceShort} ${copy.money(row.unitPrice)}${showLineSubtotals ? ` - ${copy.lineTotal} ${copy.money(rowTotal(row))}` : ""}`,
     ...buildPlainDetailLines(row.details ?? [], "  "),
   ]);
 }
@@ -1115,6 +1120,8 @@ function findMainForScenario(summary: OfferScenarioSummary, mainRow: OfferRow) {
 }
 
 function buildPlainTextEmail(params: {
+  copy: OfferCopy;
+  prototype: OfferPrototype | null;
   subject: string;
   clientName: string;
   contactName: string;
@@ -1139,6 +1146,8 @@ function buildPlainTextEmail(params: {
   outillageIncluded?: boolean;
 }) {
   const {
+    copy,
+    prototype,
     clientName,
     contactName,
     reference,
@@ -1161,50 +1170,57 @@ function buildPlainTextEmail(params: {
     transportCondition,
     outillageIncluded = false,
   } = params;
-  const greeting = contactName ? `Bonjour ${contactName},` : "Bonjour,";
+  const greeting = `${copy.greeting}${contactName ? ` ${contactName}` : ""},`;
   const hasOptions = optionRows.length > 0;
 
   return [
     greeting,
     "",
-    `Suite à votre demande, vous trouverez ci-dessous notre offre de prix simplifiée pour : ${objet}.`,
-    clientName ? `Client : ${clientName}` : "",
-    reference ? `Dossier : ${reference}` : "",
+    `${copy.introductionFor} ${objet}.`,
+    clientName ? `${copy.client} : ${clientName}` : "",
+    reference ? `${copy.dossier} : ${reference}` : "",
     "",
-    ...buildCommonOfferInfoPlainText(commonInfo),
+    ...buildCommonOfferInfoPlainText(copy, commonInfo),
     commonInfo ? "" : "",
-    hasOptions ? "Offre principale :" : "Détail de l'offre :",
-    ...buildPlainRows(mainRows, showLineSubtotals),
-    buildGlobalTransportPlainText(globalTransportHT),
-    buildGlobalToolingPlainText(globalToolingHT),
+    hasOptions ? `${copy.mainOffer} :` : `${copy.offerDetails} :`,
+    ...buildPlainRows(copy, mainRows, showLineSubtotals),
+    buildGlobalTransportPlainText(copy, globalTransportHT),
+    buildGlobalToolingPlainText(copy, globalToolingHT),
+    hasOptions && showLineSubtotals ? `${copy.mainSubtotal} : ${copy.money(mainTotalHT)}` : "",
+    hasOptions ? `${copy.options} :` : "",
+    ...buildPlainRows(copy, optionRows, showLineSubtotals),
     hasOptions && showLineSubtotals
-      ? `Sous-total offre principale HT : ${fmtEUR(mainTotalHT)}`
+      ? `${copy.optionsSubtotal} : ${copy.money(optionsTotalHT)}`
       : "",
-    hasOptions ? "Options :" : "",
-    ...buildPlainRows(optionRows, showLineSubtotals),
-    hasOptions && showLineSubtotals ? `Sous-total options HT : ${fmtEUR(optionsTotalHT)}` : "",
     "",
     showGlobalTotals
       ? hasOptions
-        ? `Total général HT : ${fmtEUR(totalHT)}`
-        : `Total HT : ${fmtEUR(totalHT)}`
+        ? `${copy.grandTotal} : ${copy.money(totalHT)}`
+        : `${copy.netTotal} : ${copy.money(totalHT)}`
       : "",
-    showGlobalTotals ? `TVA 20 % : ${fmtEUR(vat)}` : "",
-    showGlobalTotals ? `Total TTC : ${fmtEUR(totalTTC)}` : "",
+    showGlobalTotals ? `${copy.vat} : ${copy.money(vat)}` : "",
+    showGlobalTotals ? `${copy.grossTotal} : ${copy.money(totalTTC)}` : "",
     "",
-    ...buildCarbonPlainText(carbon, carbonQuantities ?? [{ label: `Qté ${quantity}`, quantity }]),
-    "Cette offre est indicative et valable 8 jours, sous réserve de validation technique et de disponibilité.",
+    ...buildCarbonPlainText(
+      copy,
+      carbon,
+      carbonQuantities ?? [{ label: `${copy.qty} ${quantity}`, quantity }],
+    ),
+    buildPrototypePlainText(copy, prototype),
+    copy.validityPlain,
     transportCondition ?? "",
-    outillageIncluded ? "Outillage inclus." : "",
-    "Si cette proposition vous convient, nous vous transmettrons ensuite le devis officiel.",
+    outillageIncluded ? copy.toolingIncluded : "",
+    copy.acceptance,
     "",
-    "Le Yeti vous remercie pour votre confiance.",
+    copy.closing,
   ]
     .filter(Boolean)
     .join("\n");
 }
 
 function buildHtmlEmail(params: {
+  copy: OfferCopy;
+  prototype: OfferPrototype | null;
   clientName: string;
   contactName: string;
   clientEmail: string;
@@ -1230,6 +1246,8 @@ function buildHtmlEmail(params: {
   outillageIncluded?: boolean;
 }) {
   const {
+    copy,
+    prototype,
     clientName,
     contactName,
     clientEmail,
@@ -1254,7 +1272,7 @@ function buildHtmlEmail(params: {
     transportCondition,
     outillageIncluded = false,
   } = params;
-  const greeting = contactName ? `Bonjour ${escapeHtml(contactName)},` : "Bonjour,";
+  const greeting = `${copy.greeting}${contactName ? ` ${contactName}` : ""},`;
   const hasOptions = optionRows.length > 0;
   const detailHtml = (details: string[] | undefined) =>
     details?.length
@@ -1273,16 +1291,16 @@ function buildHtmlEmail(params: {
             <table cellpadding="0" cellspacing="0" style="margin-top:10px;width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
               <thead>
                 <tr>
-                  <th style="padding:6px 8px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:80px;">Qté</th>
-                  <th style="padding:6px 8px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:150px;">Prix unitaire HT</th>
-                  ${showLineSubtotals ? `<th style="padding:6px 8px;background:${MAIL_SOFT};color:${YETI_ORANGE};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:150px;">Sous-total HT</th>` : ""}
+                  <th style="padding:6px 8px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:80px;">${copy.qty}</th>
+                  <th style="padding:6px 8px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:150px;">${copy.unitPrice}</th>
+                  ${showLineSubtotals ? `<th style="padding:6px 8px;background:${MAIL_SOFT};color:${YETI_ORANGE};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:150px;">${copy.lineTotal}</th>` : ""}
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td style="padding:7px 8px;text-align:right;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(row.quantity.toLocaleString("fr-FR"))}</td>
-                  <td style="padding:7px 8px;text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:800;white-space:nowrap;">${escapeHtml(fmtEUR(row.unitPrice))} / u</td>
-                  ${showLineSubtotals ? `<td style="padding:7px 8px;text-align:right;color:${MAIL_TEXT};font-size:12px;white-space:nowrap;font-weight:800;">${escapeHtml(fmtEUR(rowTotal(row)))}</td>` : ""}
+                  <td style="padding:7px 8px;text-align:right;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(row.quantity.toLocaleString(copy.locale))}</td>
+                  <td style="padding:7px 8px;text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:800;white-space:nowrap;">${escapeHtml(copy.money(row.unitPrice))} ${copy.unit}</td>
+                  ${showLineSubtotals ? `<td style="padding:7px 8px;text-align:right;color:${MAIL_TEXT};font-size:12px;white-space:nowrap;font-weight:800;">${escapeHtml(copy.money(rowTotal(row)))}</td>` : ""}
                 </tr>
               </tbody>
             </table>
@@ -1298,7 +1316,7 @@ function buildHtmlEmail(params: {
         <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
           <thead>
             <tr>
-              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">Descriptif</th>
+              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">${copy.description}</th>
             </tr>
           </thead>
           <tbody>
@@ -1316,26 +1334,26 @@ function buildHtmlEmail(params: {
           ${
             hasOptions
               ? `<tr>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">Total offre principale HT</td>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;width:145px;font-weight:700;">${escapeHtml(fmtEUR(mainTotalHT))}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">${copy.mainTotal}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;width:145px;font-weight:700;">${escapeHtml(copy.money(mainTotalHT))}</td>
           </tr>
           <tr>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">Total options HT</td>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:700;">${escapeHtml(fmtEUR(optionsTotalHT))}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">${copy.optionsTotal}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:700;">${escapeHtml(copy.money(optionsTotalHT))}</td>
           </tr>`
               : ""
           }
           <tr>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">${hasOptions ? "Total général HT" : "Total HT"}</td>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;width:145px;font-weight:700;">${escapeHtml(fmtEUR(totalHT))}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">${hasOptions ? copy.grandTotal : copy.netTotal}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;width:145px;font-weight:700;">${escapeHtml(copy.money(totalHT))}</td>
           </tr>
           <tr>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">TVA 20 %</td>
-            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:700;">${escapeHtml(fmtEUR(vat))}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_MUTED};font-size:12px;">${copy.vat}</td>
+            <td style="padding:5px 10px;text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:700;">${escapeHtml(copy.money(vat))}</td>
           </tr>
           <tr>
-            <td style="padding:9px 10px;text-align:right;border-top:2px solid ${YETI_ORANGE};color:${MAIL_TEXT};font-size:12px;font-weight:700;">Total TTC</td>
-            <td style="padding:9px 10px;text-align:right;border-top:2px solid ${YETI_ORANGE};color:${YETI_ORANGE};font-size:15px;font-weight:800;">${escapeHtml(fmtEUR(totalTTC))}</td>
+            <td style="padding:9px 10px;text-align:right;border-top:2px solid ${YETI_ORANGE};color:${MAIL_TEXT};font-size:12px;font-weight:700;">${copy.grossTotal}</td>
+            <td style="padding:9px 10px;text-align:right;border-top:2px solid ${YETI_ORANGE};color:${YETI_ORANGE};font-size:15px;font-weight:800;">${escapeHtml(copy.money(totalTTC))}</td>
           </tr>
         </table>
       </td>
@@ -1347,54 +1365,55 @@ function buildHtmlEmail(params: {
   <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:760px;border-collapse:collapse;font-family:${FONT};">
     <tr>
       <td style="padding:0 0 12px 0;color:${MAIL_TEXT};">
-        <p style="margin:0 0 8px 0;">${greeting}</p>
-        <p style="margin:0;">Suite à votre demande, vous trouverez ci-dessous notre offre de prix simplifiée.</p>
+        <p style="margin:0 0 8px 0;">${escapeHtml(greeting)}</p>
+        <p style="margin:0;">${copy.introduction}</p>
       </td>
     </tr>
-    ${buildCarbonHtmlRow(carbon, carbonQuantities ?? [{ label: `Qté ${quantity}`, quantity }])}
+    ${buildCarbonHtmlRow(copy, carbon, carbonQuantities ?? [{ label: `${copy.qty} ${quantity}`, quantity }])}
     <tr>
       <td style="padding:0 0 14px 0;">
         <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:3px solid ${YETI_ORANGE};">
           <tr>
-            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;width:130px;">Client</td>
+            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;width:130px;">${copy.client}</td>
             <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(clientName || "-")}</td>
           </tr>
           ${
             clientEmail
-              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Email</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(clientEmail)}</td></tr>`
+              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.email}</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(clientEmail)}</td></tr>`
               : ""
           }
           <tr>
-            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Référence</td>
+            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.reference}</td>
             <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(objet || "-")}</td>
           </tr>
           <tr>
-            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Date</td>
-            <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(formatDate())}</td>
+            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.date}</td>
+            <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(formatDate(copy))}</td>
           </tr>
           ${
             reference
-              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Dossier</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(reference)}</td></tr>`
+              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.dossier}</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(reference)}</td></tr>`
               : ""
           }
         </table>
       </td>
     </tr>
     ${buildMailImageRow(image)}
-    ${buildCommonOfferInfoHtmlRow(commonInfo)}
-    ${offerTable(hasOptions ? "Offre principale" : "Détail de l'offre", mainRows)}
-    ${buildGlobalTransportHtmlRow(globalTransportHT)}
-    ${buildGlobalToolingHtmlRow(globalToolingHT)}
-    ${offerTable("Options", optionRows)}
+    ${buildCommonOfferInfoHtmlRow(copy, commonInfo)}
+    ${offerTable(hasOptions ? copy.mainOffer : copy.offerDetails, mainRows)}
+    ${buildGlobalTransportHtmlRow(copy, globalTransportHT)}
+    ${buildGlobalToolingHtmlRow(copy, globalToolingHT)}
+    ${offerTable(copy.options, optionRows)}
     ${showGlobalTotals ? globalTotalsTable : ""}
+    ${buildPrototypeHtmlRow(copy, prototype)}
     <tr>
       <td style="padding:10px 12px;border:1px solid ${MAIL_BORDER};border-left:3px solid ${YETI_ORANGE};background:#fffaf6;color:${MAIL_TEXT};font-size:12px;">
-        <p style="margin:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;">Conditions</p>
-        <p style="margin:0 0 5px 0;">Offre indicative valable 8 jours, sous réserve de validation technique et de disponibilité.</p>
+        <p style="margin:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;">${copy.terms}</p>
+        <p style="margin:0 0 5px 0;">${copy.validity}</p>
         ${transportCondition ? `<p style="margin:0 0 5px 0;">${escapeHtml(transportCondition)}</p>` : ""}
-        ${outillageIncluded ? `<p style="margin:0 0 5px 0;">Outillage inclus.</p>` : ""}
-        <p style="margin:0 0 5px 0;">Si cette proposition vous convient, nous vous transmettrons ensuite le devis officiel.</p>
-        <p style="margin:0;">Le Yeti vous remercie pour votre confiance.</p>
+        ${outillageIncluded ? `<p style="margin:0 0 5px 0;">${copy.toolingIncluded}</p>` : ""}
+        <p style="margin:0 0 5px 0;">${copy.acceptance}</p>
+        <p style="margin:0;">${copy.closing}</p>
       </td>
     </tr>
   </table>
@@ -1412,11 +1431,11 @@ function hasLineTransport(payload: any, scenarioItems: ScenarioItem[]) {
   );
 }
 
-function buildTransportCondition(payload: any, scenarioItems: ScenarioItem[]) {
+function buildTransportCondition(copy: OfferCopy, payload: any, scenarioItems: ScenarioItem[]) {
   const tp = normalizeTransportPackaging(payload?.transportPackaging, scenarioItems.length);
   if (tp.mode === "depart_ateliers") {
     const dept = String(tp.departementDepart ?? "").trim();
-    return dept ? `Prix départ nos ateliers (${dept}).` : "Prix départ nos ateliers.";
+    return dept ? `${copy.fromWorkshop} (${dept}).` : `${copy.fromWorkshop}.`;
   }
   if (
     tp.transportInclus === true ||
@@ -1427,9 +1446,9 @@ function buildTransportCondition(payload: any, scenarioItems: ScenarioItem[]) {
     }) ||
     hasLineTransport(payload, scenarioItems)
   ) {
-    return "Transport inclus.";
+    return copy.transportIncluded;
   }
-  return "EXW (départ) nos ateliers.";
+  return copy.exWorks;
 }
 
 function usesQuantitiesSelectedPerArticle(
@@ -1463,6 +1482,7 @@ function usesQuantitiesSelectedPerArticle(
 }
 
 function buildPlainPricingRows(
+  copy: OfferCopy,
   unitSummaries: OfferScenarioSummary[],
   totalSummaries: OfferScenarioSummary[],
   hasOptions: boolean,
@@ -1470,43 +1490,49 @@ function buildPlainPricingRows(
   toolingPresentation: ToolingPresentation,
 ) {
   const rows = [
-    `Prix par quantité${toolingPresentation === "global" ? " — hors outillage" : ""} :`,
+    `${copy.priceByQty}${toolingPresentation === "global" ? copy.withoutTooling : ""} :`,
   ];
   rows.push(
-    "Prix unitaire HT : " +
+    `${copy.unitPrice} : ` +
       unitSummaries
         .map(
           (summary) =>
-            `${summary.label} ${fmtEUR(unitPriceFromTotal(summary, summary.totalHT))} / u`,
+            `${summary.label} ${copy.money(unitPriceFromTotal(summary, summary.totalHT))} ${copy.unit}`,
         )
         .join(" | "),
   );
   rows.push(
-    "Prix unitaire TTC : " +
+    `${copy.unitPriceInclTax} : ` +
       unitSummaries
         .map(
           (summary) =>
-            `${summary.label} ${fmtEUR(unitPriceFromTotal(summary, summary.totalTTC))} / u`,
+            `${summary.label} ${copy.money(unitPriceFromTotal(summary, summary.totalTTC))} ${copy.unit}`,
         )
         .join(" | "),
   );
   if (!showGlobalTotals) return rows;
-  rows.push(...buildPlainGlobalTotalRows(totalSummaries, hasOptions));
+  rows.push(...buildPlainGlobalTotalRows(copy, totalSummaries, hasOptions));
   return rows;
 }
 
-function buildPlainGlobalTotalRows(summaries: OfferScenarioSummary[], hasOptions: boolean) {
+function buildPlainGlobalTotalRows(
+  copy: OfferCopy,
+  summaries: OfferScenarioSummary[],
+  hasOptions: boolean,
+) {
   return [
-    `${hasOptions ? "Total général HT" : "Total HT"} : ` +
-      summaries.map((summary) => `${summary.label} ${fmtEUR(summary.totalHT)}`).join(" | "),
-    "TVA 20 % : " +
-      summaries.map((summary) => `${summary.label} ${fmtEUR(summary.vat)}`).join(" | "),
-    "Total TTC : " +
-      summaries.map((summary) => `${summary.label} ${fmtEUR(summary.totalTTC)}`).join(" | "),
+    `${hasOptions ? copy.grandTotal : copy.netTotal} : ` +
+      summaries.map((summary) => `${summary.label} ${copy.money(summary.totalHT)}`).join(" | "),
+    `${copy.vat} : ` +
+      summaries.map((summary) => `${summary.label} ${copy.money(summary.vat)}`).join(" | "),
+    `${copy.grossTotal} : ` +
+      summaries.map((summary) => `${summary.label} ${copy.money(summary.totalTTC)}`).join(" | "),
   ];
 }
 
 function buildPlainTextMultiQuantityEmail(params: {
+  copy: OfferCopy;
+  prototype: OfferPrototype | null;
   clientName: string;
   contactName: string;
   reference: string;
@@ -1522,6 +1548,8 @@ function buildPlainTextMultiQuantityEmail(params: {
   globalTransportPresentation: boolean;
 }) {
   const {
+    copy,
+    prototype,
     clientName,
     contactName,
     reference,
@@ -1542,7 +1570,7 @@ function buildPlainTextMultiQuantityEmail(params: {
     summariesWithoutGlobalTransport,
     toolingPresentation,
   );
-  const greeting = contactName ? `Bonjour ${contactName},` : "Bonjour,";
+  const greeting = `${copy.greeting}${contactName ? ` ${contactName}` : ""},`;
   const mainDetails = collectDetails(summaries.map((summary) => summary.mainRows));
   const mainRows = collectMainRows(summaries);
   const optionRows = collectOptionRows(summaries);
@@ -1552,19 +1580,19 @@ function buildPlainTextMultiQuantityEmail(params: {
   return [
     greeting,
     "",
-    `Suite à votre demande, vous trouverez ci-dessous notre offre de prix simplifiée pour : ${objet}.`,
-    clientName ? `Client : ${clientName}` : "",
-    reference ? `Dossier : ${reference}` : "",
+    `${copy.introductionFor} ${objet}.`,
+    clientName ? `${copy.client} : ${clientName}` : "",
+    reference ? `${copy.dossier} : ${reference}` : "",
     "",
-    ...buildCommonOfferInfoPlainText(commonInfo),
+    ...buildCommonOfferInfoPlainText(copy, commonInfo),
     commonInfo ? "" : "",
     ...(showDetailedLines
       ? mainRows.flatMap((mainRow) => {
           const prices = summaries.map((summary) => {
             const row = findMainForScenario(summary, mainRow);
             return row
-              ? `${summary.label} : PU HT ${fmtEUR(row.unitPrice)} / u - Sous-total HT ${fmtEUR(rowTotal(row))}`
-              : `${summary.label} : non chiffrée`;
+              ? `${summary.label} : ${copy.unitPriceShort} ${copy.money(row.unitPrice)} ${copy.unit} - ${copy.lineTotal} ${copy.money(rowTotal(row))}`
+              : `${summary.label} : ${copy.noPrice}`;
           });
           return [
             `- ${mainRow.designation}`,
@@ -1573,16 +1601,16 @@ function buildPlainTextMultiQuantityEmail(params: {
           ];
         })
       : [objet, ...buildPlainDetailLines(mainDetails)]),
-    buildGlobalTransportPlainText(globalTransportHT),
-    toolingPresentation === "global" ? buildGlobalToolingPlainText(globalToolingHT) : "",
+    buildGlobalTransportPlainText(copy, globalTransportHT),
+    toolingPresentation === "global" ? buildGlobalToolingPlainText(copy, globalToolingHT) : "",
     hasOptions ? "" : "",
-    hasOptions ? "Options :" : "",
+    hasOptions ? `${copy.options} :` : "",
     ...optionRows.flatMap((option) => {
       const prices = summaries.map((summary) => {
         const row = findOptionForScenario(summary, option);
         return row
-          ? `${summary.label} : PU HT ${fmtEUR(row.unitPrice)} / u${showLineSubtotals ? ` - Sous-total HT ${fmtEUR(rowTotal(row))}` : ""}`
-          : `${summary.label} : non chiffrée`;
+          ? `${summary.label} : ${copy.unitPriceShort} ${copy.money(row.unitPrice)} ${copy.unit}${showLineSubtotals ? ` - ${copy.lineTotal} ${copy.money(rowTotal(row))}` : ""}`
+          : `${summary.label} : ${copy.noPrice}`;
       });
       return [
         `- ${option.designation}`,
@@ -1593,6 +1621,7 @@ function buildPlainTextMultiQuantityEmail(params: {
     "",
     ...(!showDetailedLines
       ? buildPlainPricingRows(
+          copy,
           summaries,
           sourceSummaries,
           hasOptions,
@@ -1600,20 +1629,22 @@ function buildPlainTextMultiQuantityEmail(params: {
           toolingPresentation,
         )
       : showGlobalTotals
-        ? buildPlainGlobalTotalRows(sourceSummaries, hasOptions)
+        ? buildPlainGlobalTotalRows(copy, sourceSummaries, hasOptions)
         : []),
     "",
     ...buildCarbonPlainText(
+      copy,
       carbon,
       summaries.map((summary) => ({ label: summary.label, quantity: summary.quantity })),
     ),
-    "Conditions :",
-    "Offre indicative valable 8 jours, sous réserve de validation technique et de disponibilité.",
+    buildPrototypePlainText(copy, prototype),
+    `${copy.terms} :`,
+    copy.validity,
     transportCondition,
-    outillageIncluded ? "Outillage inclus." : "",
-    "Si cette proposition vous convient, nous vous transmettrons ensuite le devis officiel.",
+    outillageIncluded ? copy.toolingIncluded : "",
+    copy.acceptance,
     "",
-    "Le Yeti vous remercie pour votre confiance.",
+    copy.closing,
   ]
     .filter(Boolean)
     .join("\n");
@@ -1626,6 +1657,8 @@ function getMultiQuantityMailLayout(quantityCount: number) {
 }
 
 function buildHtmlMultiQuantityEmail(params: {
+  copy: OfferCopy;
+  prototype: OfferPrototype | null;
   clientName: string;
   contactName: string;
   clientEmail: string;
@@ -1643,6 +1676,8 @@ function buildHtmlMultiQuantityEmail(params: {
   globalTransportPresentation: boolean;
 }) {
   const {
+    copy,
+    prototype,
     clientName,
     contactName,
     clientEmail,
@@ -1665,7 +1700,7 @@ function buildHtmlMultiQuantityEmail(params: {
     summariesWithoutGlobalTransport,
     toolingPresentation,
   );
-  const greeting = contactName ? `Bonjour ${escapeHtml(contactName)},` : "Bonjour,";
+  const greeting = `${copy.greeting}${contactName ? ` ${contactName}` : ""},`;
   const mainDetails = collectDetails(summaries.map((summary) => summary.mainRows));
   const mainRows = collectMainRows(summaries);
   const optionRows = collectOptionRows(summaries);
@@ -1688,7 +1723,7 @@ function buildHtmlMultiQuantityEmail(params: {
         <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
           <thead>
             <tr>
-              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">Descriptif</th>
+              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">${copy.description}</th>
             </tr>
           </thead>
           <tbody>
@@ -1709,7 +1744,7 @@ function buildHtmlMultiQuantityEmail(params: {
       ${sourceSummaries
         .map(
           (summary) =>
-            `<td style="padding:6px 10px;border-bottom:1px solid ${MAIL_BORDER};text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:700;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(fmtEUR(valueForSummary(summary)))}</td>`,
+            `<td style="padding:6px 10px;border-bottom:1px solid ${MAIL_BORDER};text-align:right;color:${MAIL_TEXT};font-size:12px;font-weight:700;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(copy.money(valueForSummary(summary)))}</td>`,
         )
         .join("")}
     </tr>`;
@@ -1717,33 +1752,33 @@ function buildHtmlMultiQuantityEmail(params: {
   const pricingTable = `
     <tr>
       <td style="padding:0 0 14px 0;">
-        <div style="padding:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;text-transform:uppercase;font-size:11px;">Prix par quantité${toolingPresentation === "global" ? " — hors outillage" : ""}</div>
+        <div style="padding:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;text-transform:uppercase;font-size:11px;">${copy.priceByQty}${toolingPresentation === "global" ? copy.withoutTooling : ""}</div>
         <table cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
           <thead>
             <tr>
-              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">Prix</th>
+              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">${copy.price}</th>
               ${sourceSummaries.map((summary) => `<th style="padding:7px 10px;background:${MAIL_SOFT};color:${YETI_ORANGE};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:11px;text-transform:uppercase;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(summary.label)}</th>`).join("")}
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;border-bottom:1px solid ${MAIL_BORDER};color:${MAIL_TEXT} !important;font-size:12px;font-weight:700;">Prix unitaire HT</td>
-              ${summaries.map((summary) => `<td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;border-bottom:1px solid ${MAIL_BORDER};text-align:right;color:${MAIL_TEXT} !important;font-size:13px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(fmtEUR(unitPriceFromTotal(summary, summary.totalHT)))} / u</td>`).join("")}
+              <td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;border-bottom:1px solid ${MAIL_BORDER};color:${MAIL_TEXT} !important;font-size:12px;font-weight:700;">${copy.unitPrice}</td>
+              ${summaries.map((summary) => `<td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;border-bottom:1px solid ${MAIL_BORDER};text-align:right;color:${MAIL_TEXT} !important;font-size:13px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(copy.money(unitPriceFromTotal(summary, summary.totalHT)))} ${copy.unit}</td>`).join("")}
             </tr>
             <tr>
-              <td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;color:${MAIL_TEXT} !important;font-size:12px;font-weight:700;">Prix unitaire TTC</td>
-              ${summaries.map((summary) => `<td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;text-align:right;color:${MAIL_TEXT} !important;font-size:14px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(fmtEUR(unitPriceFromTotal(summary, summary.totalTTC)))} / u</td>`).join("")}
+              <td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;color:${MAIL_TEXT} !important;font-size:12px;font-weight:700;">${copy.unitPriceInclTax}</td>
+              ${summaries.map((summary) => `<td bgcolor="#fff4c2" style="background-color:#fff4c2 !important;padding:8px 10px;text-align:right;color:${MAIL_TEXT} !important;font-size:14px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(copy.money(unitPriceFromTotal(summary, summary.totalTTC)))} ${copy.unit}</td>`).join("")}
             </tr>
-            ${showGlobalTotals ? totalsRow(hasOptions ? "Total général HT" : "Total HT", (summary) => summary.totalHT) : ""}
-            ${showGlobalTotals ? totalsRow("TVA 20 %", (summary) => summary.vat) : ""}
+            ${showGlobalTotals ? totalsRow(hasOptions ? copy.grandTotal : copy.netTotal, (summary) => summary.totalHT) : ""}
+            ${showGlobalTotals ? totalsRow(copy.vat, (summary) => summary.vat) : ""}
             ${
               showGlobalTotals
                 ? `<tr>
-              <td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};color:${MAIL_TEXT};font-size:12px;font-weight:700;">Total TTC</td>
+              <td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};color:${MAIL_TEXT};font-size:12px;font-weight:700;">${copy.grossTotal}</td>
               ${sourceSummaries
                 .map(
                   (summary) =>
-                    `<td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};text-align:right;color:${YETI_ORANGE};font-size:14px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(fmtEUR(summary.totalTTC))}</td>`,
+                    `<td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};text-align:right;color:${YETI_ORANGE};font-size:14px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;vertical-align:top;">${escapeHtml(copy.money(summary.totalTTC))}</td>`,
                 )
                 .join("")}
             </tr>`
@@ -1757,23 +1792,23 @@ function buildHtmlMultiQuantityEmail(params: {
   const globalTotalsOnlyTable = `
     <tr>
       <td style="padding:0 0 14px 0;">
-        <div style="padding:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;text-transform:uppercase;font-size:11px;">Total de l’offre</div>
+        <div style="padding:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;text-transform:uppercase;font-size:11px;">${copy.offerTotal}</div>
         <table cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
           <thead>
             <tr>
-              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">Total</th>
+              <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">${copy.total}</th>
               ${sourceSummaries.map((summary) => `<th style="padding:7px 10px;background:${MAIL_SOFT};color:${YETI_ORANGE};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:11px;text-transform:uppercase;width:${columnWidth}px;box-sizing:border-box;">${escapeHtml(summary.label)}</th>`).join("")}
             </tr>
           </thead>
           <tbody>
-            ${totalsRow(hasOptions ? "Total général HT" : "Total HT", (summary) => summary.totalHT)}
-            ${totalsRow("TVA 20 %", (summary) => summary.vat)}
+            ${totalsRow(hasOptions ? copy.grandTotal : copy.netTotal, (summary) => summary.totalHT)}
+            ${totalsRow(copy.vat, (summary) => summary.vat)}
             <tr>
-              <td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};color:${MAIL_TEXT};font-size:12px;font-weight:700;">Total TTC</td>
+              <td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};color:${MAIL_TEXT};font-size:12px;font-weight:700;">${copy.grossTotal}</td>
               ${sourceSummaries
                 .map(
                   (summary) =>
-                    `<td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};text-align:right;color:${YETI_ORANGE};font-size:14px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;">${escapeHtml(fmtEUR(summary.totalTTC))}</td>`,
+                    `<td style="padding:9px 10px;border-top:2px solid ${YETI_ORANGE};text-align:right;color:${YETI_ORANGE};font-size:14px;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;">${escapeHtml(copy.money(summary.totalTTC))}</td>`,
                 )
                 .join("")}
             </tr>
@@ -1793,7 +1828,7 @@ function buildHtmlMultiQuantityEmail(params: {
         <div style="padding:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;text-transform:uppercase;font-size:11px;">${escapeHtml(title)}</div>
         <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
           <thead><tr>
-            <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">Descriptif</th>
+            <th style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:11px;text-transform:uppercase;">${copy.description}</th>
           </tr></thead>
           <tbody>
             ${rows
@@ -1804,27 +1839,27 @@ function buildHtmlMultiQuantityEmail(params: {
                 ${detailHtml(offerRow.details)}
                 <table cellpadding="0" cellspacing="0" style="margin-top:10px;width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
                   <thead><tr>
-                    <th style="padding:6px 8px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:10.5px;text-transform:uppercase;">Prix</th>
+                    <th style="padding:6px 8px;background:${MAIL_SOFT};color:${MAIL_TEXT};border-bottom:1px solid ${MAIL_BORDER};text-align:left;font-size:10.5px;text-transform:uppercase;">${copy.price}</th>
                     ${summaries.map((summary) => `<th style="padding:6px 8px;background:${MAIL_SOFT};color:${YETI_ORANGE};border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-size:10.5px;text-transform:uppercase;width:${columnWidth}px;box-sizing:border-box;">${escapeHtml(summary.label)}</th>`).join("")}
                   </tr></thead>
                   <tbody>
                     <tr>
-                      <td style="padding:6px 8px;border-bottom:1px solid ${MAIL_BORDER};font-weight:700;">Prix unitaire HT</td>
+                      <td style="padding:6px 8px;border-bottom:1px solid ${MAIL_BORDER};font-weight:700;">${copy.unitPrice}</td>
                       ${summaries
                         .map((summary) => {
                           const row = findRow(summary, offerRow);
-                          return `<td style="padding:6px 8px;border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;">${row ? `${escapeHtml(fmtEUR(row.unitPrice))} / u` : "—"}</td>`;
+                          return `<td style="padding:6px 8px;border-bottom:1px solid ${MAIL_BORDER};text-align:right;font-weight:800;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;">${row ? `${escapeHtml(copy.money(row.unitPrice))} ${copy.unit}` : "—"}</td>`;
                         })
                         .join("")}
                     </tr>
                     ${
                       showLineSubtotals
                         ? `<tr>
-                      <td style="padding:6px 8px;color:${MAIL_MUTED};font-weight:700;">Sous-total HT</td>
+                      <td style="padding:6px 8px;color:${MAIL_MUTED};font-weight:700;">${copy.lineTotal}</td>
                       ${summaries
                         .map((summary) => {
                           const row = findRow(summary, offerRow);
-                          return `<td style="padding:6px 8px;text-align:right;font-weight:700;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;">${row ? escapeHtml(fmtEUR(rowTotal(row))) : "—"}</td>`;
+                          return `<td style="padding:6px 8px;text-align:right;font-weight:700;white-space:nowrap;width:${columnWidth}px;box-sizing:border-box;">${row ? escapeHtml(copy.money(rowTotal(row))) : "—"}</td>`;
                         })
                         .join("")}
                     </tr>`
@@ -1843,19 +1878,20 @@ function buildHtmlMultiQuantityEmail(params: {
       : "";
 
   const mainLinePriceTable = () =>
-    linePriceTable(objet || "Détail de l’offre", mainRows, findMainForScenario);
-  const optionPriceTable = () => linePriceTable("Options", optionRows, findOptionForScenario);
+    linePriceTable(objet || copy.offerDetails, mainRows, findMainForScenario);
+  const optionPriceTable = () => linePriceTable(copy.options, optionRows, findOptionForScenario);
 
   return `
 <div style="margin:0;padding:0;background:#ffffff;color:${MAIL_TEXT};font-family:${FONT};font-size:12.5px;line-height:1.4;">
   <table role="presentation" cellpadding="0" cellspacing="0" width="${mailWidth}" style="width:${mailWidth}px;max-width:${mailWidth}px;border-collapse:collapse;font-family:${FONT};">
     <tr>
       <td style="padding:0 0 12px 0;color:${MAIL_TEXT};">
-        <p style="margin:0 0 8px 0;">${greeting}</p>
-        <p style="margin:0;">Suite à votre demande, vous trouverez ci-dessous notre offre de prix simplifiée.</p>
+        <p style="margin:0 0 8px 0;">${escapeHtml(greeting)}</p>
+        <p style="margin:0;">${copy.introduction}</p>
       </td>
     </tr>
     ${buildCarbonHtmlRow(
+      copy,
       carbon,
       summaries.map((summary) => ({ label: summary.label, quantity: summary.quantity })),
     )}
@@ -1863,46 +1899,47 @@ function buildHtmlMultiQuantityEmail(params: {
       <td style="padding:0 0 14px 0;">
         <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:3px solid ${YETI_ORANGE};">
           <tr>
-            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;width:130px;">Client</td>
+            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;width:130px;">${copy.client}</td>
             <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(clientName || "-")}</td>
           </tr>
           ${
             clientEmail
-              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Email</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(clientEmail)}</td></tr>`
+              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.email}</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(clientEmail)}</td></tr>`
               : ""
           }
           <tr>
-            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Référence</td>
+            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.reference}</td>
             <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(objet || "-")}</td>
           </tr>
           <tr>
-            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Date</td>
-            <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(formatDate())}</td>
+            <td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.date}</td>
+            <td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(formatDate(copy))}</td>
           </tr>
           ${
             reference
-              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">Dossier</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(reference)}</td></tr>`
+              ? `<tr><td style="padding:7px 10px;background:${MAIL_SOFT};color:${MAIL_MUTED};font-size:11px;font-weight:700;">${copy.dossier}</td><td style="padding:7px 10px;background:#ffffff;color:${MAIL_TEXT};font-size:12px;">${escapeHtml(reference)}</td></tr>`
               : ""
           }
         </table>
       </td>
     </tr>
     ${buildMailImageRow(image)}
-    ${buildCommonOfferInfoHtmlRow(commonInfo)}
-    ${showDetailedLines ? mainLinePriceTable() : descriptionBlock(objet || "Offre principale", mainDetails)}
-    ${buildGlobalTransportHtmlRow(globalTransportHT)}
-    ${toolingPresentation === "global" ? buildGlobalToolingHtmlRow(globalToolingHT) : ""}
+    ${buildCommonOfferInfoHtmlRow(copy, commonInfo)}
+    ${showDetailedLines ? mainLinePriceTable() : descriptionBlock(objet || copy.mainOffer, mainDetails)}
+    ${buildGlobalTransportHtmlRow(copy, globalTransportHT)}
+    ${toolingPresentation === "global" ? buildGlobalToolingHtmlRow(copy, globalToolingHT) : ""}
     ${hasOptions ? optionPriceTable() : ""}
     ${showDetailedLines ? "" : pricingTable}
     ${showDetailedLines && showGlobalTotals ? globalTotalsOnlyTable : ""}
+    ${buildPrototypeHtmlRow(copy, prototype)}
     <tr>
       <td style="padding:10px 12px;border:1px solid ${MAIL_BORDER};border-left:3px solid ${YETI_ORANGE};background:#fffaf6;color:${MAIL_TEXT};font-size:12px;">
-        <p style="margin:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;">Conditions</p>
-        <p style="margin:0 0 5px 0;">Offre indicative valable 8 jours, sous réserve de validation technique et de disponibilité.</p>
+        <p style="margin:0 0 6px 0;color:${YETI_ORANGE};font-weight:700;">${copy.terms}</p>
+        <p style="margin:0 0 5px 0;">${copy.validity}</p>
         <p style="margin:0 0 5px 0;">${escapeHtml(transportCondition)}</p>
-        ${outillageIncluded ? `<p style="margin:0 0 5px 0;">Outillage inclus.</p>` : ""}
-        <p style="margin:0 0 5px 0;">Si cette proposition vous convient, nous vous transmettrons ensuite le devis officiel.</p>
-        <p style="margin:0;">Le Yeti vous remercie pour votre confiance.</p>
+        ${outillageIncluded ? `<p style="margin:0 0 5px 0;">${copy.toolingIncluded}</p>` : ""}
+        <p style="margin:0 0 5px 0;">${copy.acceptance}</p>
+        <p style="margin:0;">${copy.closing}</p>
       </td>
     </tr>
   </table>
@@ -1930,7 +1967,12 @@ async function copyRichEmail(html: string, plainText: string) {
   await navigator.clipboard.writeText(plainText);
 }
 
-function buildPdfDocument(offer: { subject: string; html: string; previewWidth: number }) {
+function buildPdfDocument(offer: {
+  subject: string;
+  html: string;
+  previewWidth: number;
+  language: OfferLanguage;
+}) {
   const printableWidth = 715;
   const scale = Math.min(1, printableWidth / offer.previewWidth);
   const title = offer.subject
@@ -1939,11 +1981,11 @@ function buildPdfDocument(offer: { subject: string; html: string; previewWidth: 
     .trim();
 
   return `<!doctype html>
-<html lang="fr">
+<html lang="${offer.language}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${escapeHtml(title || "Offre de prix Yeti Factory")}</title>
+    <title>${escapeHtml(title || `${offerCopy(offer.language).quote} Yeti Factory`)}</title>
     <style>
       @page { size: A4 portrait; margin: 10mm; }
       * { box-sizing: border-box; }
@@ -2040,6 +2082,8 @@ export function OfferEmailDialog({
     scenarioItems,
   );
   const [scenarioIndex, setScenarioIndex] = useState("0");
+  const [open, setOpen] = useState(false);
+  const [language, setLanguage] = useState<OfferLanguage>("fr");
   const savedMailImage = useMemo(
     () => normalizeMailImage(payload?.offerMailImage),
     [payload?.offerMailImage],
@@ -2059,6 +2103,24 @@ export function OfferEmailDialog({
   const hasTooling =
     Math.abs(Number(payload?.outillage?.montantGlobal) || 0) > 0.005 ||
     scenarioItems.some((item) => Math.abs(Number(item.scenario.outillageGlobal) || 0) > 0.005);
+
+  const sourceQuoteReference = cleanLabel(meta.objet, dossier?.objet || "");
+  const sourceProjectName = cleanLabel(meta.reference, "");
+  const texts = useMemo(
+    () =>
+      language === "en"
+        ? getOfferTranslationTexts(dossier?.type, payload, sourceQuoteReference, sourceProjectName)
+        : [],
+    [dossier?.type, language, payload, sourceQuoteReference, sourceProjectName],
+  );
+  const translation = useQuery({
+    queryKey: ["offer-translation-en", dossier?.id, texts],
+    queryFn: ({ signal }) => translateOfferTexts(texts, signal),
+    enabled: open && language === "en" && texts.length > 0,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const needsTranslation = language === "en" && texts.length > 0 && !translation.data;
 
   useEffect(() => {
     setMailImage(savedMailImage);
@@ -2091,29 +2153,47 @@ export function OfferEmailDialog({
   }
 
   const offer = useMemo(() => {
-    if (scenarioItems.length === 0) return null;
+    if (scenarioItems.length === 0 || needsTranslation) return null;
 
+    const copy = offerCopy(language, language === "en" ? translation.data : undefined);
     const clientName = cleanLabel(dossier?.clients?.entreprise, "");
-    const contactName = buildOfferContactName(dossier);
+    const contactName = buildOfferContactName(dossier, language);
     const clientEmail = cleanLabel(dossier?.email || dossier?.clients?.email, "");
-    const reference = cleanLabel(meta.reference, "");
-    const objet = cleanLabel(meta.objet, dossier?.objet || "Offre de prix");
-    const subject = `Offre de prix - ${clientName || "Client"} - ${objet}`;
+    const reference = copy.text(sourceProjectName);
+    const objet = copy.text(sourceQuoteReference) || copy.quote;
+    const subject = `${copy.quote} - ${clientName || copy.client} - ${objet}`;
     const carbon = calculateCarbonEstimate(payload?.carbonEstimate);
-    const prototype = normalizeOfferPrototype(payload?.offerPrototype);
-    const commonInfo = normalizeOfferCommonInfo(payload?.offerCommonInfo);
+    const sourcePrototype = normalizeOfferPrototype(payload?.offerPrototype);
+    const prototype = sourcePrototype && {
+      ...sourcePrototype,
+      description: copy.text(sourcePrototype.description),
+      comment: copy.text(sourcePrototype.comment),
+    };
+    const sourceCommonInfo = normalizeOfferCommonInfo(payload?.offerCommonInfo);
+    const commonInfo = sourceCommonInfo && {
+      title: copy.text(sourceCommonInfo.title),
+      text: copy.text(sourceCommonInfo.text),
+    };
 
     if (dossier?.type !== "stands") {
       const detailedMainRows = showLineSubtotals;
       const summaries = scenarioItems.map((item) =>
-        buildScenarioSummary(dossier?.type, payload, output, item, "Base", detailedMainRows),
+        buildScenarioSummary(
+          copy,
+          dossier?.type,
+          payload,
+          output,
+          item,
+          copy.base,
+          detailedMainRows,
+        ),
       );
       const transportPackaging = normalizeTransportPackaging(
         payload?.transportPackaging,
         scenarioItems.length,
       );
       const globalTransportPresentation = transportPackaging.pricingMode === "global";
-      const transportCondition = buildTransportCondition(payload, scenarioItems);
+      const transportCondition = buildTransportCondition(copy, payload, scenarioItems);
       const outillageIncluded =
         Math.abs(Number(payload?.outillage?.montantGlobal) || 0) > 0.005 ||
         scenarioItems.some((item) => {
@@ -2150,11 +2230,13 @@ export function OfferEmailDialog({
         const vat = totalHT * 0.2;
         const totalTTC = totalHT + vat;
         const carbonQuantities = scenarioItems.map((item) => ({
-          label: `Qté ${Number(item.scenario.quantite).toLocaleString("fr-FR")}`,
+          label: `${copy.qty} ${Number(item.scenario.quantite).toLocaleString(copy.locale)}`,
           quantity: Number(item.scenario.quantite) || 0,
         }));
         const totalQuantity = mainRows.reduce((sum, row) => sum + row.quantity, 0);
         const plainText = buildPlainTextEmail({
+          copy,
+          prototype,
           subject,
           clientName,
           contactName,
@@ -2179,6 +2261,8 @@ export function OfferEmailDialog({
           outillageIncluded,
         });
         const html = buildHtmlEmail({
+          copy,
+          prototype,
           clientName,
           contactName,
           clientEmail,
@@ -2205,12 +2289,15 @@ export function OfferEmailDialog({
         });
         return {
           subject,
-          plainText: appendPrototypePlainText(plainText, prototype),
-          html: appendPrototypeHtml(html, prototype),
+          plainText,
+          html,
+          language,
           previewWidth: 760,
         };
       }
       const plainText = buildPlainTextMultiQuantityEmail({
+        copy,
+        prototype,
         clientName,
         contactName,
         reference,
@@ -2226,6 +2313,8 @@ export function OfferEmailDialog({
         globalTransportPresentation,
       });
       const html = buildHtmlMultiQuantityEmail({
+        copy,
+        prototype,
         clientName,
         contactName,
         clientEmail,
@@ -2246,8 +2335,9 @@ export function OfferEmailDialog({
 
       return {
         subject,
-        plainText: appendPrototypePlainText(plainText, prototype),
-        html: appendPrototypeHtml(html, prototype),
+        plainText,
+        html,
+        language,
         previewWidth,
       };
     }
@@ -2256,12 +2346,13 @@ export function OfferEmailDialog({
 
     const detailedMainRows = showLineSubtotals;
     const rawRows = buildOfferRows(
+      copy,
       dossier?.type,
       payload,
       output,
       scenario,
       selectedItem.index,
-      "Base",
+      copy.base,
       detailedMainRows,
     );
     const rows = reconcileRows(rawRows, scenario);
@@ -2273,6 +2364,8 @@ export function OfferEmailDialog({
     const vat = totalHT * 0.2;
     const totalTTC = totalHT + vat;
     const plainText = buildPlainTextEmail({
+      copy,
+      prototype,
       subject,
       clientName,
       contactName,
@@ -2292,6 +2385,8 @@ export function OfferEmailDialog({
       showLineSubtotals,
     });
     const html = buildHtmlEmail({
+      copy,
+      prototype,
       clientName,
       contactName,
       clientEmail,
@@ -2315,16 +2410,18 @@ export function OfferEmailDialog({
 
     return {
       subject,
-      plainText: appendPrototypePlainText(plainText, prototype),
-      html: appendPrototypeHtml(html, prototype),
+      plainText,
+      html,
+      language,
       previewWidth,
     };
   }, [
     dossier,
+    language,
     mailImage,
     imageEnabled,
     isCombinedLineQuantityOffer,
-    meta,
+    needsTranslation,
     output,
     payload,
     scenario,
@@ -2332,7 +2429,10 @@ export function OfferEmailDialog({
     selectedItem,
     showGlobalTotals,
     showLineSubtotals,
+    sourceProjectName,
+    sourceQuoteReference,
     toolingPresentation,
+    translation.data,
   ]);
 
   async function copyBody() {
@@ -2387,7 +2487,7 @@ export function OfferEmailDialog({
   }
 
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" disabled={scenarioItems.length === 0}>
           <Mail className="w-4 h-4 mr-1.5" />
@@ -2419,6 +2519,39 @@ export function OfferEmailDialog({
 
         <div className="grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)]">
           <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="offer-language">Langue de l’offre</Label>
+              <Select
+                value={language}
+                onValueChange={(value) => setLanguage(value === "en" ? "en" : "fr")}
+              >
+                <SelectTrigger id="offer-language">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fr">Français</SelectItem>
+                  <SelectItem value="en">English</SelectItem>
+                </SelectContent>
+              </Select>
+              {needsTranslation && translation.isError && (
+                <div className="space-y-1 text-xs text-destructive" role="alert">
+                  <p>{translation.error.message}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void translation.refetch()}
+                  >
+                    Réessayer
+                  </Button>
+                </div>
+              )}
+              {needsTranslation && !translation.isError && (
+                <p className="text-xs text-muted-foreground" role="status">
+                  Traduction de l’offre en cours…
+                </p>
+              )}
+            </div>
             {isStandOffer ? (
               <div className="space-y-2">
                 <Label>Quantité proposée</Label>
@@ -2624,7 +2757,7 @@ export function OfferEmailDialog({
               sandbox="allow-same-origin"
               className="block border-0 bg-white"
               style={{ width: offer?.previewWidth ?? 920, maxWidth: "none", height: 320 }}
-              srcDoc={`<!doctype html><html lang="fr"><head><meta charset="utf-8" /><title>Aperçu du mail</title></head><body style="margin:0;background:#fff;">${offer?.html ?? ""}</body></html>`}
+              srcDoc={`<!doctype html><html lang="${language}"><head><meta charset="utf-8" /><title>Aperçu du mail</title></head><body style="margin:0;background:#fff;">${offer?.html ?? ""}</body></html>`}
               onLoad={(event) => {
                 const frame = event.currentTarget;
                 frame.style.height = "320px";
