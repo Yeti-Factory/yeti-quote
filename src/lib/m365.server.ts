@@ -1,6 +1,13 @@
 import "@tanstack/react-start/server-only";
 
 type GraphToken = { accessToken: string; expiresAt: number };
+type GraphDriveItem = { id: string; name: string; webUrl?: string; folder?: object };
+type GraphDriveItemPage = {
+  value: GraphDriveItem[];
+  "@odata.nextLink"?: string;
+};
+
+const GRAPH_API = "https://graph.microsoft.com/v1.0";
 
 export type M365Folder = {
   id: string;
@@ -70,7 +77,7 @@ async function accessToken() {
 
 async function graph<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await accessToken();
-  const response = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const response = await fetch(`${GRAPH_API}${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -94,15 +101,37 @@ function itemPath(itemId: string | null) {
   return itemId ? `/items/${encodeURIComponent(itemId)}` : "/root";
 }
 
+async function listChildFolders(base: string): Promise<M365Folder[]> {
+  const folders: M365Folder[] = [];
+  const visited = new Set<string>();
+  let path: string | undefined = `${base}/children?$select=id,name,webUrl,folder&$orderby=name`;
+
+  while (path) {
+    if (visited.has(path)) throw new Error("Microsoft 365 a renvoyé la même page de dossiers.");
+    visited.add(path);
+    const page: GraphDriveItemPage = await graph<GraphDriveItemPage>(path);
+    for (const { id, name, webUrl, folder } of page.value) {
+      if (folder) folders.push({ id, name, webUrl: webUrl ?? null });
+    }
+
+    const nextLink = page["@odata.nextLink"];
+    if (nextLink && !nextLink.startsWith(`${GRAPH_API}/`)) {
+      throw new Error("Microsoft 365 a renvoyé un lien de pagination inattendu.");
+    }
+    // Keep Graph's opaque continuation token and query options intact.
+    path = nextLink ? nextLink.slice(GRAPH_API.length) : undefined;
+  }
+
+  return folders;
+}
+
 export async function listM365Folders(parentId?: string | null) {
   const config = getM365Config();
   const itemId = parentId || config.rootFolderId || null;
   const base = `/drives/${encodeURIComponent(config.driveId)}${itemPath(itemId)}`;
-  const [current, children] = await Promise.all([
-    graph<{ id: string; name: string; webUrl?: string }>(`${base}?$select=id,name,webUrl`),
-    graph<{
-      value: Array<{ id: string; name: string; webUrl?: string; folder?: object }>;
-    }>(`${base}/children?$select=id,name,webUrl,folder&$orderby=name`),
+  const [current, folders] = await Promise.all([
+    graph<GraphDriveItem>(`${base}?$select=id,name,webUrl`),
+    listChildFolders(base),
   ]);
   return {
     driveId: config.driveId,
@@ -113,12 +142,7 @@ export async function listM365Folders(parentId?: string | null) {
       name: current.name,
       webUrl: current.webUrl ?? null,
     } satisfies M365Folder,
-    folders: children.value
-      .filter((item) => Boolean(item.folder))
-      .map(
-        (item) =>
-          ({ id: item.id, name: item.name, webUrl: item.webUrl ?? null }) satisfies M365Folder,
-      ),
+    folders,
   };
 }
 
@@ -155,7 +179,10 @@ export async function uploadM365File({
 }) {
   const config = getM365Config();
   if (driveId !== config.driveId) throw new Error("Bibliothèque Microsoft 365 inconnue.");
-  const safeFilename = filename.replace(/[\\/:*?"<>|#%]/g, "-").replace(/[. ]+$/g, "").trim();
+  const safeFilename = filename
+    .replace(/[\\/:*?"<>|#%]/g, "-")
+    .replace(/[. ]+$/g, "")
+    .trim();
   if (!safeFilename) throw new Error("Nom de fichier invalide.");
   return graph<{ id: string; name: string; webUrl?: string }>(
     `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(safeFilename)}:/content`,
