@@ -17,7 +17,7 @@ import {
 import { QuantitesRow } from "@/components/calc/Common";
 import { SectionHeader } from "@/components/calc/SectionHeader";
 import { fmtEUR, fmtPct } from "@/lib/format";
-import type { StandsInput, StandsParams } from "@/lib/calculs/stands";
+import type { StandsInput, StandsParams, StandsSectionLine } from "@/lib/calculs/stands";
 import type { Quantite } from "@/lib/calculs/types";
 import {
   calculerStands,
@@ -27,6 +27,20 @@ import {
   resolveStandsSectionLabel,
   STANDS_SECTIONS_DEFAUT,
 } from "@/lib/calculs/stands";
+
+function createStandLine(quantityCount: number): StandsSectionLine {
+  return {
+    fournisseur: "",
+    libelle: "",
+    descriptif: "",
+    commentaire: "",
+    prixUnitaire: 0,
+    margePct: null,
+    ...(quantityCount
+      ? { quantitesActives: Array.from({ length: quantityCount }, () => true) }
+      : {}),
+  };
+}
 
 export function StandsForm({
   value,
@@ -103,6 +117,18 @@ export function StandsForm({
         const groupTitle = resolveStandsSectionLabel(sec, si);
         const isTransportSection = isStandsTransportSection(sec, groupTitle);
         const inheritedGroupMargin = sec.margePct ?? value.params.coef_marge_pct;
+        // An empty group shows a first editable row without changing the saved quote.
+        const lines = sec.lignes.length ? sec.lignes : [createStandLine(value.quantites.length)];
+        const setLines = (lignes: StandsSectionLine[]) =>
+          onChange({
+            ...value,
+            sections: value.sections.map((section, index) =>
+              index === si ? { ...section, lignes } : section,
+            ),
+          });
+        const updateLine = (index: number, patch: Partial<StandsSectionLine>) =>
+          setLines(lines.map((line, li) => (li === index ? { ...line, ...patch } : line)));
+
         return (
           <Card key={si} className="p-4 calc-section">
             <SectionHeader
@@ -174,28 +200,7 @@ export function StandsForm({
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => {
-                    const next = [...value.sections];
-                    next[si] = {
-                      ...sec,
-                      lignes: [
-                        ...sec.lignes,
-                        {
-                          fournisseur: "",
-                          libelle: "",
-                          descriptif: "",
-                          commentaire: "",
-                          prixUnitaire: 0,
-                          margePct: null,
-                          quantitesActives: Array.from(
-                            { length: value.quantites.length },
-                            () => true,
-                          ),
-                        },
-                      ],
-                    };
-                    onChange({ ...value, sections: next });
-                  }}
+                  onClick={() => setLines([...sec.lignes, createStandLine(value.quantites.length)])}
                 >
                   <Plus className="w-3.5 h-3.5 mr-1" /> Ligne
                 </Button>
@@ -261,13 +266,8 @@ export function StandsForm({
                 <div className="text-right">Prix vente HT</div>
                 <div />
               </div>
-              {sec.lignes.length === 0 && (
-                <div className="px-3 py-3 text-xs text-muted-foreground text-center">
-                  Aucune ligne.
-                </div>
-              )}
               <div className="divide-y">
-                {sec.lignes.map((l, li) => (
+                {lines.map((l, li) => (
                   <div
                     key={li}
                     className="calc-row grid min-w-[920px] grid-cols-[1fr_160px_140px_130px_140px_36px] gap-2 px-2 py-1.5 items-center border-b-2 last:border-b-0"
@@ -276,38 +276,22 @@ export function StandsForm({
                       value={l.libelle}
                       placeholder="Libellé"
                       className="font-bold border-2"
-                      onChange={(e) => {
-                        const next = [...value.sections];
-                        const lignes = [...sec.lignes];
-                        lignes[li] = { ...l, libelle: e.target.value };
-                        next[si] = { ...sec, lignes };
-                        onChange({ ...value, sections: next });
-                      }}
+                      onChange={(e) => updateLine(li, { libelle: e.target.value })}
                     />
                     <Input
                       value={l.fournisseur ?? ""}
                       placeholder="Fournisseur"
                       maxLength={20}
-                      onChange={(e) => {
-                        const next = [...value.sections];
-                        const lignes = [...sec.lignes];
-                        lignes[li] = { ...l, fournisseur: e.target.value };
-                        next[si] = { ...sec, lignes };
-                        onChange({ ...value, sections: next });
-                      }}
+                      onChange={(e) => updateLine(li, { fournisseur: e.target.value })}
                     />
                     <Input
                       type="number"
                       step="0.01"
                       value={l.prixUnitaire || ""}
                       placeholder="Prix achat"
-                      onChange={(e) => {
-                        const next = [...value.sections];
-                        const lignes = [...sec.lignes];
-                        lignes[li] = { ...l, prixUnitaire: Number(e.target.value) || 0 };
-                        next[si] = { ...sec, lignes };
-                        onChange({ ...value, sections: next });
-                      }}
+                      onChange={(e) =>
+                        updateLine(li, { prixUnitaire: Number(e.target.value) || 0 })
+                      }
                     />
                     <Input
                       type="number"
@@ -315,16 +299,11 @@ export function StandsForm({
                       value={l.margePct ?? ""}
                       placeholder={`Héritée : ${Number(inheritedGroupMargin).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %`}
                       className="text-right tabular-nums"
-                      onChange={(e) => {
-                        const next = [...value.sections];
-                        const lignes = [...sec.lignes];
-                        lignes[li] = {
-                          ...l,
+                      onChange={(e) =>
+                        updateLine(li, {
                           margePct: e.target.value === "" ? null : Number(e.target.value),
-                        };
-                        next[si] = { ...sec, lignes };
-                        onChange({ ...value, sections: next });
-                      }}
+                        })
+                      }
                     />
                     <div className="h-9 rounded-md border bg-primary/5 px-3 py-2 text-right font-semibold tabular-nums text-primary">
                       {fmtEUR(groupe?.lignes?.[li]?.pvTotal ?? 0)}
@@ -332,11 +311,9 @@ export function StandsForm({
                     <Button
                       size="icon"
                       variant="ghost"
-                      onClick={() => {
-                        const next = [...value.sections];
-                        next[si] = { ...sec, lignes: sec.lignes.filter((_, i) => i !== li) };
-                        onChange({ ...value, sections: next });
-                      }}
+                      aria-label={`Supprimer la ligne ${li + 1} du groupe ${groupTitle}`}
+                      disabled={!sec.lignes.length}
+                      onClick={() => setLines(sec.lignes.filter((_, i) => i !== li))}
                     >
                       <Trash2 className="w-4 h-4 text-muted-foreground" />
                     </Button>
@@ -363,17 +340,13 @@ export function StandsForm({
                               checked={active}
                               aria-label={`Proposer la quantité ${quantity.qty} pour cet article`}
                               onCheckedChange={(checked) => {
-                                const next = [...value.sections];
-                                const lignes = [...sec.lignes];
                                 const quantitesActives = Array.isArray(l.quantitesActives)
                                   ? l.quantitesActives
                                       .slice(0, value.quantites.length)
                                       .map((item) => item === true)
                                   : Array.from({ length: value.quantites.length }, () => true);
                                 quantitesActives[quantityIndex] = checked === true;
-                                lignes[li] = { ...l, quantitesActives };
-                                next[si] = { ...sec, lignes };
-                                onChange({ ...value, sections: next });
+                                updateLine(li, { quantitesActives });
                               }}
                             />
                             Qté {(Number(quantity.qty) || 0).toLocaleString("fr-FR")}
@@ -387,13 +360,7 @@ export function StandsForm({
                       placeholder="Descriptif client : visible dans l'offre mail si rempli..."
                       className="min-h-14 text-sm"
                       style={{ gridColumn: "1 / -1" }}
-                      onChange={(e) => {
-                        const next = [...value.sections];
-                        const lignes = [...sec.lignes];
-                        lignes[li] = { ...l, descriptif: e.target.value };
-                        next[si] = { ...sec, lignes };
-                        onChange({ ...value, sections: next });
-                      }}
+                      onChange={(e) => updateLine(li, { descriptif: e.target.value })}
                     />
                     <Textarea
                       autoResize
@@ -401,13 +368,7 @@ export function StandsForm({
                       placeholder="Commentaire interne : note de calcul, hypothèse, rappel..."
                       className="min-h-16 text-sm"
                       style={{ gridColumn: "1 / -1" }}
-                      onChange={(e) => {
-                        const next = [...value.sections];
-                        const lignes = [...sec.lignes];
-                        lignes[li] = { ...l, commentaire: e.target.value };
-                        next[si] = { ...sec, lignes };
-                        onChange({ ...value, sections: next });
-                      }}
+                      onChange={(e) => updateLine(li, { commentaire: e.target.value })}
                     />
                   </div>
                 ))}
