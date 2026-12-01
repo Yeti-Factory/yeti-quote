@@ -250,27 +250,29 @@ export function LinesTable({
   defaultMargePct?: number;
   margeGuard?: MargeGuard;
 }) {
+  function createLine(isOption = false): LineItem | LineForfait {
+    return {
+      fournisseur: "",
+      libelle: "",
+      descriptif: "",
+      commentaire: "",
+      isOption,
+      ...(field === "prixUnitaire" ? { prixUnitaire: 0 } : { montantGlobal: 0 }),
+      margePct: margeGuard ? margeGuard.standardPct : null,
+      ...(margeGuard ? { margeConfirmed: false } : {}),
+    };
+  }
+  const editableLines = lines.length ? lines : [createLine()];
+
   function update(i: number, key: string, value: any) {
-    const next = lines.map((l, idx) => (idx === i ? { ...l, [key]: value } : l));
+    const next = editableLines.map((l, idx) => (idx === i ? { ...l, [key]: value } : l));
     onChange(next);
   }
   function updateMarge(i: number, margePct: number | null, margeConfirmed: boolean) {
-    onChange(lines.map((l, idx) => (idx === i ? { ...l, margePct, margeConfirmed } : l)));
+    onChange(editableLines.map((l, idx) => (idx === i ? { ...l, margePct, margeConfirmed } : l)));
   }
   function addLine(isOption = false) {
-    onChange([
-      ...lines,
-      {
-        fournisseur: "",
-        libelle: "",
-        descriptif: "",
-        commentaire: "",
-        isOption,
-        [field]: 0,
-        margePct: margeGuard ? margeGuard.standardPct : null,
-        ...(margeGuard ? { margeConfirmed: false } : {}),
-      },
-    ]);
+    onChange([...lines, createLine(isOption)]);
   }
   return (
     <div>
@@ -295,13 +297,8 @@ export function LinesTable({
           <div className="text-right">Marge ligne %</div>
           <div />
         </div>
-        {lines.length === 0 && (
-          <div className="px-3 py-5 text-xs text-muted-foreground text-center bg-muted/30">
-            Aucune ligne.
-          </div>
-        )}
         <div>
-          {lines.map((l: any, i) => (
+          {editableLines.map((l: any, i) => (
             <div
               key={i}
               className="calc-row grid grid-cols-[minmax(240px,1fr)_160px_140px_120px_36px] gap-2 px-3 py-2 items-center border-b-2 last:border-b-0"
@@ -352,6 +349,8 @@ export function LinesTable({
               <Button
                 size="icon"
                 variant="ghost"
+                aria-label={`Supprimer la ligne ${i + 1}`}
+                disabled={!lines.length}
                 onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
               >
                 <Trash2 className="w-4 h-4 text-muted-foreground" />
@@ -412,6 +411,25 @@ export function LinesGridTable({
 }) {
   const qCount = quantites.length;
 
+  function createLine(isOption = false): LineItem {
+    return {
+      fournisseur: "",
+      libelle: "",
+      descriptif: "",
+      commentaire: "",
+      isOption,
+      prixUnitaire: 0,
+      prixParQuantite: Array.from({ length: qCount }, () => 0),
+      transportParQuantite: Array.from({ length: qCount }, () => 0),
+      margeParQuantite: Array.from({ length: qCount }, () => null),
+      margeParQuantiteConfirmed: Array.from({ length: qCount }, () => false),
+      ...(qCount ? { quantitesActives: Array.from({ length: qCount }, () => true) } : {}),
+      margePct: margeGuard ? margeGuard.standardPct : null,
+      ...(margeGuard ? { margeConfirmed: false } : {}),
+    };
+  }
+  const editableLines = lines.length ? lines : [createLine()];
+
   function ensureArr(l: LineItem): number[] {
     return reshapePrixParQuantite(l, qCount);
   }
@@ -433,18 +451,18 @@ export function LinesGridTable({
   }
 
   function update(i: number, patch: Partial<LineItem>) {
-    onChange(lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+    onChange(editableLines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   }
 
   function updatePrice(i: number, col: number, value: number) {
-    const line = lines[i];
+    const line = editableLines[i];
     const arr = ensureArr(line);
     arr[col] = value;
     update(i, { prixParQuantite: arr, prixUnitaire: arr[0] ?? 0 });
   }
 
   function updateTransport(i: number, col: number, value: number) {
-    const line = lines[i];
+    const line = editableLines[i];
     const arr = ensureTransportArr(line);
     arr[col] = value;
     update(i, { transportParQuantite: arr });
@@ -456,7 +474,7 @@ export function LinesGridTable({
     margePct: number | null,
     margeConfirmed = false,
   ) {
-    const line = lines[i];
+    const line = editableLines[i];
     const arr = ensureMargeArr(line);
     const confirmedArr = ensureMargeConfirmedArr(line);
     arr[col] = margePct;
@@ -465,7 +483,7 @@ export function LinesGridTable({
   }
 
   function toggleQuantity(i: number, col: number, checked: boolean) {
-    const arr = ensureActiveArr(lines[i]);
+    const arr = ensureActiveArr(editableLines[i]);
     arr[col] = checked;
     update(i, { quantitesActives: arr });
   }
@@ -505,24 +523,7 @@ export function LinesGridTable({
   }
 
   function addLine(isOption = false) {
-    onChange([
-      ...lines,
-      {
-        fournisseur: "",
-        libelle: "",
-        descriptif: "",
-        commentaire: "",
-        isOption,
-        prixUnitaire: 0,
-        prixParQuantite: Array.from({ length: qCount }, () => 0),
-        transportParQuantite: Array.from({ length: qCount }, () => 0),
-        margeParQuantite: Array.from({ length: qCount }, () => null),
-        margeParQuantiteConfirmed: Array.from({ length: qCount }, () => false),
-        quantitesActives: Array.from({ length: qCount }, () => true),
-        margePct: margeGuard ? margeGuard.standardPct : null,
-        ...(margeGuard ? { margeConfirmed: false } : {}),
-      },
-    ]);
+    onChange([...lines, createLine(isOption)]);
   }
 
   // Column widths
@@ -541,231 +542,221 @@ export function LinesGridTable({
           </Button>
         </div>
       </div>
-      {qCount === 0 ? (
-        <div className="border-2 rounded-md px-3 py-4 text-xs text-muted-foreground text-center bg-muted/30">
+      {qCount === 0 && (
+        <p className="mb-2 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
           Ajoutez au moins une quantité pour saisir les prix d’achat.
-        </div>
-      ) : (
-        <div className="border-2 rounded-md overflow-hidden calc-table">
-          <div className="overflow-x-auto">
-            <div style={{ minWidth: `calc(${420 + qCount * 110 + 110 + 36}px)` }}>
-              <div
-                className="grid gap-2 px-3 py-2 border-b-2 bg-muted text-primary text-[11px] uppercase font-bold tracking-wider"
-                style={{ gridTemplateColumns: tmpl }}
-              >
-                <div>Libellé</div>
-                <div>Fournisseur</div>
-                {quantites.map((q, i) => (
-                  <div key={i} className="text-right">
-                    Achat qté {(Number(q.qty) || 0).toLocaleString("fr-FR")}
-                  </div>
-                ))}
-                <div className="text-right">Marge ligne %</div>
-                <div />
-              </div>
-              {lines.length === 0 && (
-                <div className="px-3 py-5 text-xs text-muted-foreground text-center bg-muted/30">
-                  Aucune ligne.
+        </p>
+      )}
+      <div className="border-2 rounded-md overflow-hidden calc-table">
+        <div className="overflow-x-auto">
+          <div style={{ minWidth: `calc(${420 + qCount * 110 + 110 + 36}px)` }}>
+            <div
+              className="grid gap-2 px-3 py-2 border-b-2 bg-muted text-primary text-[11px] uppercase font-bold tracking-wider"
+              style={{ gridTemplateColumns: tmpl }}
+            >
+              <div>Libellé</div>
+              <div>Fournisseur</div>
+              {quantites.map((q, i) => (
+                <div key={i} className="text-right">
+                  Achat qté {(Number(q.qty) || 0).toLocaleString("fr-FR")}
                 </div>
-              )}
-              {lines.map((l, i) => {
-                const arr = ensureArr(l);
-                const transportArr = ensureTransportArr(l);
-                const margeArr = ensureMargeArr(l);
-                const margeConfirmedArr = ensureMargeConfirmedArr(l);
-                const activeArr = ensureActiveArr(l);
-                return (
-                  <div
-                    key={i}
-                    className="calc-row grid gap-2 px-3 py-2 items-center border-b-2 last:border-b-0"
-                    style={{ gridTemplateColumns: tmpl }}
+              ))}
+              <div className="text-right">Marge ligne %</div>
+              <div />
+            </div>
+            {editableLines.map((l, i) => {
+              const arr = ensureArr(l);
+              const transportArr = ensureTransportArr(l);
+              const margeArr = ensureMargeArr(l);
+              const margeConfirmedArr = ensureMargeConfirmedArr(l);
+              const activeArr = ensureActiveArr(l);
+              return (
+                <div
+                  key={i}
+                  className="calc-row grid gap-2 px-3 py-2 items-center border-b-2 last:border-b-0"
+                  style={{ gridTemplateColumns: tmpl }}
+                >
+                  <Input
+                    value={l.libelle}
+                    placeholder="Libellé"
+                    className="font-bold border-2"
+                    onChange={(e) => update(i, { libelle: e.target.value })}
+                  />
+                  <Input
+                    value={l.fournisseur ?? ""}
+                    placeholder="Fournisseur"
+                    maxLength={20}
+                    onChange={(e) => update(i, { fournisseur: e.target.value })}
+                  />
+                  {arr.map((v, col) => (
+                    <Input
+                      key={col}
+                      type="number"
+                      step="0.01"
+                      value={v || ""}
+                      placeholder="—"
+                      className="text-right tabular-nums"
+                      disabled={!isLineActiveForQuantity(l, col)}
+                      onChange={(e) =>
+                        updatePrice(i, col, e.target.value === "" ? 0 : Number(e.target.value))
+                      }
+                    />
+                  ))}
+                  {margeGuard ? (
+                    <GuardedMargeInput
+                      margePct={l.margePct}
+                      margeConfirmed={l.margeConfirmed}
+                      guard={margeGuard}
+                      className="text-right tabular-nums"
+                      onCommit={(m, c) => update(i, { margePct: m, margeConfirmed: c })}
+                    />
+                  ) : (
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={l.margePct ?? ""}
+                      placeholder={inheritedMarginPlaceholder(defaultMargePct)}
+                      className="text-right tabular-nums"
+                      onChange={(e) =>
+                        update(i, {
+                          margePct: e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                    />
+                  )}
+
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Supprimer la ligne ${i + 1}`}
+                    disabled={!lines.length}
+                    onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
                   >
-                    <Input
-                      value={l.libelle}
-                      placeholder="Libellé"
-                      className="font-bold border-2"
-                      onChange={(e) => update(i, { libelle: e.target.value })}
-                    />
-                    <Input
-                      value={l.fournisseur ?? ""}
-                      placeholder="Fournisseur"
-                      maxLength={20}
-                      onChange={(e) => update(i, { fournisseur: e.target.value })}
-                    />
-                    {arr.map((v, col) => (
-                      <Input
+                    <Trash2 className="w-4 h-4 text-muted-foreground" />
+                  </Button>
+                  <div
+                    className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                    style={{ gridColumn: "1 / -1" }}
+                  >
+                    <div className="mr-2">
+                      <div className="text-xs font-semibold">Quantités de cet article</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Seules les quantités cochées seront proposées et exportées.
+                      </div>
+                    </div>
+                    {quantites.map((q, col) => (
+                      <label
                         key={col}
-                        type="number"
-                        step="0.01"
-                        value={v || ""}
-                        placeholder="—"
+                        className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-semibold ${activeArr[col] ? "border-primary bg-background text-primary" : "bg-muted/50 text-muted-foreground"}`}
+                      >
+                        <Checkbox
+                          checked={activeArr[col]}
+                          aria-label={`Proposer la quantité ${q.qty} pour cet article`}
+                          onCheckedChange={(checked) => toggleQuantity(i, col, checked === true)}
+                        />
+                        Qté {(Number(q.qty) || 0).toLocaleString("fr-FR")}
+                      </label>
+                    ))}
+                  </div>
+                  <div
+                    className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2"
+                    style={{ gridColumn: "1 / -1" }}
+                  >
+                    <Checkbox
+                      checked={isOptionLine(l)}
+                      aria-label="Afficher cette ligne dans les options de l'offre"
+                      onCheckedChange={(checked) => update(i, { isOption: checked === true })}
+                    />
+                    <div>
+                      <div className="text-xs font-semibold">Option dans l'offre</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Affichée en détail après l'offre principale.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Transport ligne
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">Montant global optionnel</div>
+                  {transportArr.map((v, col) => (
+                    <Input
+                      key={col}
+                      type="number"
+                      step="0.01"
+                      value={v || ""}
+                      placeholder="0"
+                      className="text-right tabular-nums"
+                      disabled={!isLineActiveForQuantity(l, col)}
+                      onChange={(e) =>
+                        updateTransport(i, col, e.target.value === "" ? 0 : Number(e.target.value))
+                      }
+                    />
+                  ))}
+                  <div />
+                  <div />
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                    Marge par quantité
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Optionnel · sinon ligne/quantité
+                  </div>
+                  {margeArr.map((v, col) =>
+                    margeGuard ? (
+                      <GuardedMargeInput
+                        key={col}
+                        margePct={v}
+                        margeConfirmed={margeConfirmedArr[col]}
+                        guard={margeGuard}
+                        fallbackPct={guardedFallbackMarge(l, col)}
+                        clearValue={null}
+                        placeholder="marge %"
                         className="text-right tabular-nums"
                         disabled={!isLineActiveForQuantity(l, col)}
-                        onChange={(e) =>
-                          updatePrice(i, col, e.target.value === "" ? 0 : Number(e.target.value))
-                        }
-                      />
-                    ))}
-                    {margeGuard ? (
-                      <GuardedMargeInput
-                        margePct={l.margePct}
-                        margeConfirmed={l.margeConfirmed}
-                        guard={margeGuard}
-                        className="text-right tabular-nums"
-                        onCommit={(m, c) => update(i, { margePct: m, margeConfirmed: c })}
+                        onCommit={(m, c) => updateMargeForQuantity(i, col, m, c)}
                       />
                     ) : (
                       <Input
-                        type="number"
-                        step="0.01"
-                        value={l.margePct ?? ""}
-                        placeholder={inheritedMarginPlaceholder(defaultMargePct)}
-                        className="text-right tabular-nums"
-                        onChange={(e) =>
-                          update(i, {
-                            margePct: e.target.value === "" ? null : Number(e.target.value),
-                          })
-                        }
-                      />
-                    )}
-
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
-                    >
-                      <Trash2 className="w-4 h-4 text-muted-foreground" />
-                    </Button>
-                    <div
-                      className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
-                      style={{ gridColumn: "1 / -1" }}
-                    >
-                      <div className="mr-2">
-                        <div className="text-xs font-semibold">Quantités de cet article</div>
-                        <div className="text-[11px] text-muted-foreground">
-                          Seules les quantités cochées seront proposées et exportées.
-                        </div>
-                      </div>
-                      {quantites.map((q, col) => (
-                        <label
-                          key={col}
-                          className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-semibold ${activeArr[col] ? "border-primary bg-background text-primary" : "bg-muted/50 text-muted-foreground"}`}
-                        >
-                          <Checkbox
-                            checked={activeArr[col]}
-                            aria-label={`Proposer la quantité ${q.qty} pour cet article`}
-                            onCheckedChange={(checked) => toggleQuantity(i, col, checked === true)}
-                          />
-                          Qté {(Number(q.qty) || 0).toLocaleString("fr-FR")}
-                        </label>
-                      ))}
-                    </div>
-                    <div
-                      className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2"
-                      style={{ gridColumn: "1 / -1" }}
-                    >
-                      <Checkbox
-                        checked={isOptionLine(l)}
-                        aria-label="Afficher cette ligne dans les options de l'offre"
-                        onCheckedChange={(checked) => update(i, { isOption: checked === true })}
-                      />
-                      <div>
-                        <div className="text-xs font-semibold">Option dans l'offre</div>
-                        <div className="text-[11px] text-muted-foreground">
-                          Affichée en détail après l'offre principale.
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Transport ligne
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Montant global optionnel
-                    </div>
-                    {transportArr.map((v, col) => (
-                      <Input
                         key={col}
                         type="number"
                         step="0.01"
-                        value={v || ""}
-                        placeholder="0"
+                        value={v ?? ""}
+                        placeholder={inheritedMarginPlaceholder(effectiveFallbackMarge(l, col))}
                         className="text-right tabular-nums"
                         disabled={!isLineActiveForQuantity(l, col)}
                         onChange={(e) =>
-                          updateTransport(
+                          updateMargeForQuantity(
                             i,
                             col,
-                            e.target.value === "" ? 0 : Number(e.target.value),
+                            e.target.value === "" ? null : Number(e.target.value),
                           )
                         }
                       />
-                    ))}
-                    <div />
-                    <div />
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                      Marge par quantité
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Optionnel · sinon ligne/quantité
-                    </div>
-                    {margeArr.map((v, col) =>
-                      margeGuard ? (
-                        <GuardedMargeInput
-                          key={col}
-                          margePct={v}
-                          margeConfirmed={margeConfirmedArr[col]}
-                          guard={margeGuard}
-                          fallbackPct={guardedFallbackMarge(l, col)}
-                          clearValue={null}
-                          placeholder="marge %"
-                          className="text-right tabular-nums"
-                          disabled={!isLineActiveForQuantity(l, col)}
-                          onCommit={(m, c) => updateMargeForQuantity(i, col, m, c)}
-                        />
-                      ) : (
-                        <Input
-                          key={col}
-                          type="number"
-                          step="0.01"
-                          value={v ?? ""}
-                          placeholder={inheritedMarginPlaceholder(effectiveFallbackMarge(l, col))}
-                          className="text-right tabular-nums"
-                          disabled={!isLineActiveForQuantity(l, col)}
-                          onChange={(e) =>
-                            updateMargeForQuantity(
-                              i,
-                              col,
-                              e.target.value === "" ? null : Number(e.target.value),
-                            )
-                          }
-                        />
-                      ),
-                    )}
-                    <div />
-                    <div />
-                    <Textarea
-                      autoResize
-                      value={l.descriptif ?? ""}
-                      placeholder="Descriptif client : visible dans l'offre mail si rempli..."
-                      className="min-h-14 text-sm"
-                      style={{ gridColumn: "1 / -1" }}
-                      onChange={(e) => update(i, { descriptif: e.target.value })}
-                    />
-                    <Textarea
-                      autoResize
-                      value={l.commentaire ?? ""}
-                      placeholder="Commentaire interne : note de calcul, hypothèse, rappel..."
-                      className="min-h-16 text-sm"
-                      style={{ gridColumn: "1 / -1" }}
-                      onChange={(e) => update(i, { commentaire: e.target.value })}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+                    ),
+                  )}
+                  <div />
+                  <div />
+                  <Textarea
+                    autoResize
+                    value={l.descriptif ?? ""}
+                    placeholder="Descriptif client : visible dans l'offre mail si rempli..."
+                    className="min-h-14 text-sm"
+                    style={{ gridColumn: "1 / -1" }}
+                    onChange={(e) => update(i, { descriptif: e.target.value })}
+                  />
+                  <Textarea
+                    autoResize
+                    value={l.commentaire ?? ""}
+                    placeholder="Commentaire interne : note de calcul, hypothèse, rappel..."
+                    className="min-h-16 text-sm"
+                    style={{ gridColumn: "1 / -1" }}
+                    onChange={(e) => update(i, { commentaire: e.target.value })}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
+      </div>
       <p className="text-xs text-muted-foreground mt-2">
         Les quantités sont choisies article par article. Chaque quantité active utilise son propre
         prix d’achat ; une marge vide hérite de la marge de la ligne, de la quantité, puis du
