@@ -11,6 +11,17 @@ const POS_CONTEXT = [
   "en respectant les noms propres, les références produit, les cotes et les unités.",
 ].join(" ");
 
+const TRANSLATION_OPTIONS = {
+  source_lang: "FR",
+  target_lang: "EN-GB",
+  context: POS_CONTEXT,
+  preserve_formatting: true,
+  custom_instructions: [
+    'Translate French "location" meaning temporary paid use as "rental". ' +
+      'Use terms such as "car rental", "equipment rental" and "stand rental". Use "rent" as the verb.',
+  ],
+};
+
 export const offerTranslationRequest = z.object({
   texts: z.array(z.string().trim().min(1).max(24_000)).min(1).max(500),
 });
@@ -19,14 +30,15 @@ export const MAX_OFFER_TRANSLATION_BYTES = 300_000;
 
 function buildTranslationBatches(texts: string[]) {
   const batches: string[][] = [];
+  const requestOverhead = Buffer.byteLength(JSON.stringify({ ...TRANSLATION_OPTIONS, text: [] }));
   let batch: string[] = [];
-  let bytes = Buffer.byteLength(POS_CONTEXT) + 200;
+  let bytes = requestOverhead;
   for (const text of texts) {
     const textBytes = Buffer.byteLength(JSON.stringify(text)) + 1;
     if (batch.length && (batch.length === 50 || bytes + textBytes > 120_000)) {
       batches.push(batch);
       batch = [];
-      bytes = Buffer.byteLength(POS_CONTEXT) + 200;
+      bytes = requestOverhead;
     }
     batch.push(text);
     bytes += textBytes;
@@ -48,13 +60,7 @@ export async function translateOfferToEnglish(texts: string[], signal: AbortSign
     const response = await fetch(`https://${host}/v2/translate`, {
       method: "POST",
       headers: { Authorization: `DeepL-Auth-Key ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: batch,
-        source_lang: "FR",
-        target_lang: "EN-GB",
-        context: POS_CONTEXT,
-        preserve_formatting: true,
-      }),
+      body: JSON.stringify({ ...TRANSLATION_OPTIONS, text: batch }),
       signal,
     });
     if (response.status === 456) {
