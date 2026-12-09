@@ -43,6 +43,7 @@ import { PrototypeOfferForm } from "@/components/calc/PrototypeOfferForm";
 import { CommonOfferInfoForm } from "@/components/calc/CommonOfferInfoForm";
 import { createDossierBackup, saveDossierBackup } from "@/lib/dossier-backup";
 import { DossierWorkspacePicker } from "@/components/DossierWorkspacePicker";
+import { MoveDossierDialog } from "@/components/MoveDossierDialog";
 import {
   workspaceFields,
   workspaceFromFields,
@@ -585,8 +586,13 @@ function DossierDetail() {
       results: output,
       params: cleanPayload.params,
     };
-    const { error } = await backend.from("dossiers").update(update).eq("id", dossier.id);
+    const { data, error } = await backend
+      .from("dossiers")
+      .update(update)
+      .eq("id", dossier.id)
+      .eq("client_id", dossier.client_id);
     if (error) return toast.error(error.message);
+    if (!data.length) return toast.error("Le devis a été déplacé ou supprimé.");
     toast.success(nextStatut === "valide" ? "Dossier validé" : "Enregistré");
     const savedMeta = nextStatut ? { ...meta, statut: nextStatut } : meta;
     if (nextStatut) setMeta(savedMeta);
@@ -630,8 +636,13 @@ function DossierDetail() {
         results: nextResults,
         params: nextPayload.params,
       };
-      const { error } = await backend.from("dossiers").update(update).eq("id", dossier.id);
+      const { data, error } = await backend
+        .from("dossiers")
+        .update(update)
+        .eq("id", dossier.id)
+        .eq("client_id", dossier.client_id);
       if (error) throw error;
+      if (!data.length) throw new Error("Le devis a été déplacé ou supprimé.");
 
       qc.setQueryData(["dossier", id], (current: any) =>
         current ? { ...current, ...update } : current,
@@ -730,11 +741,13 @@ function DossierDetail() {
 
   async function assignWorkspace(workspace: DossierWorkspace) {
     if (!dossier) return;
-    const { error } = await backend
+    const { data, error } = await backend
       .from("dossiers")
       .update(workspaceFields(workspace))
-      .eq("id", dossier.id);
+      .eq("id", dossier.id)
+      .eq("client_id", dossier.client_id);
     if (error) throw new Error(error.message);
+    if (!data.length) throw new Error("Le devis a été déplacé ou supprimé.");
     await qc.invalidateQueries({ queryKey: ["dossier", id] });
     await qc.invalidateQueries({ queryKey: ["dossiers"] });
     toast.success("Dossier partagé associé à tous les utilisateurs");
@@ -817,6 +830,22 @@ function DossierDetail() {
                     <Copy className="w-4 h-4 mr-1.5" />
                     Dupliquer
                   </Button>
+                  <MoveDossierDialog
+                    dossier={dossier}
+                    hasUnsavedChanges={isDirty}
+                    onMoved={(moved, sourceClientId) => {
+                      qc.setQueryData(["dossier", id], moved);
+                      void qc.invalidateQueries({ queryKey: ["dossiers"] });
+                      void qc.invalidateQueries({ queryKey: ["clients"] });
+                      void qc.invalidateQueries({ queryKey: ["client-dossiers", sourceClientId] });
+                      void qc.invalidateQueries({ queryKey: ["client-dossiers", moved.client_id] });
+                      void qc.invalidateQueries({ queryKey: ["dash-by-client"] });
+                      void qc.invalidateQueries({ queryKey: ["dash-stats"] });
+                      toast.success(
+                        `Devis ${moved.reference} déplacé vers ${moved.clients.entreprise}`,
+                      );
+                    }}
+                  />
                   {dossier.type === "contra" && (
                     <Button variant="outline" onClick={duplicateAsStandard}>
                       <Copy className="w-4 h-4 mr-1.5" />
