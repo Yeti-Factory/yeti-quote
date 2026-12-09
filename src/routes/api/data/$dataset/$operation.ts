@@ -149,8 +149,14 @@ async function handle(request: Request, params: { dataset: string; operation: st
       let relations = "";
       let join = "";
       if (table === "dossiers" && input.select?.includes("clients(")) {
-        relations =
-          ", CASE WHEN c.id IS NULL THEN NULL ELSE json_build_object('entreprise', c.entreprise) END AS clients";
+        const clientFields = input.select.includes("clients(id,")
+          ? `json_build_object(
+              'id', c.id, 'entreprise', c.entreprise, 'contact', c.contact, 'email', c.email,
+              'telephone', c.telephone, 'adresse', c.adresse, 'code_sage', c.code_sage,
+              'notes', c.notes, 'created_at', c.created_at, 'updated_at', c.updated_at
+            )`
+          : "json_build_object('entreprise', c.entreprise)";
+        relations = `, CASE WHEN c.id IS NULL THEN NULL ELSE ${clientFields} END AS clients`;
         join = " LEFT JOIN clients c ON c.id = t.client_id";
       } else if (table === "clients" && input.select?.includes("dossiers(count)")) {
         relations =

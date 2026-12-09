@@ -935,6 +935,6 @@ export async function saveSageQuoteCsv(params: {
   const csv = makeSageQuoteCsv(params);
   const filename = makeSageQuoteFilename(params);
   const blob = createSageCsvBlob(csv);
-  await saveFileToDossierWorkspace(params.dossier.id, filename, blob);
+  await saveFileToDossierWorkspace(params.dossier.id, filename, blob, params.dossier.client_id);
   return "saved";
 }

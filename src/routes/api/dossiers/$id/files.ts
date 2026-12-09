@@ -9,7 +9,9 @@ async function upload(request: Request, id: string) {
   const identity = await getIdentity(request);
   if (!identity) return Response.json({ error: "Session expirée" }, { status: 401 });
 
-  const filename = new URL(request.url).searchParams.get("filename")?.trim() ?? "";
+  const search = new URL(request.url).searchParams;
+  const filename = search.get("filename")?.trim() ?? "";
+  const clientId = search.get("clientId");
   if (!filename) return Response.json({ error: "Nom de fichier manquant" }, { status: 400 });
   const declaredSize = Number(request.headers.get("content-length") ?? 0);
   if (declaredSize > MAX_FILE_SIZE) {
@@ -17,14 +19,18 @@ async function upload(request: Request, id: string) {
   }
 
   const dossier = await pool.query<{
+    client_id: string;
     workspace_drive_id: string | null;
     workspace_folder_id: string | null;
-  }>(
-    "SELECT workspace_drive_id, workspace_folder_id FROM dossiers WHERE id = $1",
-    [id],
-  );
+  }>("SELECT client_id, workspace_drive_id, workspace_folder_id FROM dossiers WHERE id = $1", [id]);
   if (!dossier.rowCount) return Response.json({ error: "Dossier inconnu" }, { status: 404 });
   const workspace = dossier.rows[0];
+  if (clientId && clientId !== workspace.client_id) {
+    return Response.json(
+      { error: "Ce devis a changé de client. Actualisez la page avant de l’exporter." },
+      { status: 409 },
+    );
+  }
   if (!workspace.workspace_drive_id || !workspace.workspace_folder_id) {
     return Response.json(
       { error: "Associez d’abord ce dossier à son emplacement Microsoft 365." },

@@ -31,16 +31,20 @@ export function workspaceFromFields(value: WorkspaceFields): DossierWorkspace | 
   };
 }
 
-export async function saveFileToDossierWorkspace(dossierId: string, filename: string, data: Blob) {
-  const response = await fetch(
-    `/api/dossiers/${encodeURIComponent(dossierId)}/files?filename=${encodeURIComponent(filename)}`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": data.type || "application/octet-stream" },
-      body: data,
-    },
-  );
+export async function saveFileToDossierWorkspace(
+  dossierId: string,
+  filename: string,
+  data: Blob,
+  clientId?: string,
+) {
+  const search = new URLSearchParams({ filename });
+  if (clientId) search.set("clientId", clientId);
+  const response = await fetch(`/api/dossiers/${encodeURIComponent(dossierId)}/files?${search}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": data.type || "application/octet-stream" },
+    body: data,
+  });
   const json = (await response.json().catch(() => ({}))) as { error?: string; webUrl?: string };
   if (!response.ok) throw new Error(json.error || "Enregistrement Microsoft 365 impossible");
   return { status: "saved" as const, webUrl: json.webUrl ?? null };
