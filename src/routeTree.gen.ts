@@ -28,6 +28,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AuthenticatedDossiersNewRouteImport } from './routes/_authenticated/dossiers.new'
 import { Route as AuthenticatedDossiersIdRouteImport } from './routes/_authenticated/dossiers.$id'
 import { Route as AuthenticatedClientsIdRouteImport } from './routes/_authenticated/clients.$id'
+import { Route as ApiDossiersIdTransferRouteImport } from './routes/api/dossiers/$id/transfer'
 import { Route as ApiDossiersIdFilesRouteImport } from './routes/api/dossiers/$id/files'
 import { Route as ApiDataDatasetOperationRouteImport } from './routes/api/data/$dataset/$operation'
 
@@ -128,6 +129,11 @@ const AuthenticatedClientsIdRoute = AuthenticatedClientsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => AuthenticatedClientsRoute,
 } as any)
+const ApiDossiersIdTransferRoute = ApiDossiersIdTransferRouteImport.update({
+  id: '/api/dossiers/$id/transfer',
+  path: '/api/dossiers/$id/transfer',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDossiersIdFilesRoute = ApiDossiersIdFilesRouteImport.update({
   id: '/api/dossiers/$id/files',
   path: '/api/dossiers/$id/files',
@@ -160,6 +166,7 @@ export interface FileRoutesByFullPath {
   '/dossiers/': typeof AuthenticatedDossiersIndexRoute
   '/api/data/$dataset/$operation': typeof ApiDataDatasetOperationRoute
   '/api/dossiers/$id/files': typeof ApiDossiersIdFilesRoute
+  '/api/dossiers/$id/transfer': typeof ApiDossiersIdTransferRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -180,6 +187,7 @@ export interface FileRoutesByTo {
   '/dossiers': typeof AuthenticatedDossiersIndexRoute
   '/api/data/$dataset/$operation': typeof ApiDataDatasetOperationRoute
   '/api/dossiers/$id/files': typeof ApiDossiersIdFilesRoute
+  '/api/dossiers/$id/transfer': typeof ApiDossiersIdTransferRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/_authenticated/dossiers/': typeof AuthenticatedDossiersIndexRoute
   '/api/data/$dataset/$operation': typeof ApiDataDatasetOperationRoute
   '/api/dossiers/$id/files': typeof ApiDossiersIdFilesRoute
+  '/api/dossiers/$id/transfer': typeof ApiDossiersIdTransferRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -228,6 +237,7 @@ export interface FileRouteTypes {
     | '/dossiers/'
     | '/api/data/$dataset/$operation'
     | '/api/dossiers/$id/files'
+    | '/api/dossiers/$id/transfer'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -248,6 +258,7 @@ export interface FileRouteTypes {
     | '/dossiers'
     | '/api/data/$dataset/$operation'
     | '/api/dossiers/$id/files'
+    | '/api/dossiers/$id/transfer'
   id:
     | '__root__'
     | '/'
@@ -271,6 +282,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dossiers/'
     | '/api/data/$dataset/$operation'
     | '/api/dossiers/$id/files'
+    | '/api/dossiers/$id/transfer'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -286,6 +298,7 @@ export interface RootRouteChildren {
   ApiM365FoldersRoute: typeof ApiM365FoldersRoute
   ApiDataDatasetOperationRoute: typeof ApiDataDatasetOperationRoute
   ApiDossiersIdFilesRoute: typeof ApiDossiersIdFilesRoute
+  ApiDossiersIdTransferRoute: typeof ApiDossiersIdTransferRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -423,6 +436,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedClientsIdRouteImport
       parentRoute: typeof AuthenticatedClientsRoute
     }
+    '/api/dossiers/$id/transfer': {
+      id: '/api/dossiers/$id/transfer'
+      path: '/api/dossiers/$id/transfer'
+      fullPath: '/api/dossiers/$id/transfer'
+      preLoaderRoute: typeof ApiDossiersIdTransferRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/dossiers/$id/files': {
       id: '/api/dossiers/$id/files'
       path: '/api/dossiers/$id/files'
@@ -500,6 +520,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiM365FoldersRoute: ApiM365FoldersRoute,
   ApiDataDatasetOperationRoute: ApiDataDatasetOperationRoute,
   ApiDossiersIdFilesRoute: ApiDossiersIdFilesRoute,
+  ApiDossiersIdTransferRoute: ApiDossiersIdTransferRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
