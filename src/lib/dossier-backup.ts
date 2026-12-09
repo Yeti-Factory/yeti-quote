@@ -147,6 +147,6 @@ function createBackupBlob(backup: DossierBackup) {
 export async function saveDossierBackup(backup: DossierBackup): Promise<BackupSaveResult> {
   const filename = makeDossierBackupFilename(backup);
   const blob = createBackupBlob(backup);
-  await saveFileToDossierWorkspace(backup.dossier.id, filename, blob);
+  await saveFileToDossierWorkspace(backup.dossier.id, filename, blob, backup.dossier.client_id);
   return "saved";
 }
