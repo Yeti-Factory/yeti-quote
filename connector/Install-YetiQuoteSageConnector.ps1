@@ -1,6 +1,6 @@
 param(
     [string]$ApiBaseUrl = "https://yeti-quote.yeti-lab.fr",
-    [string]$SageDataFile = "C:\ProgramData\Ciel\Applications\Ciel Gestion Commerciale\YETI FACTORY\CDMDATA",
+    [string]$SageDataFile = "",
     [securestring]$Token
 )
 
@@ -12,12 +12,64 @@ $configPath = Join-Path $installDirectory "config.json"
 $taskName = "Synchronisation des clients Sage"
 $taskPath = "\YetiQuote\"
 
+function Test-SageMobileSource {
+    param([string]$Source)
+    return ($Source.Length -gt 5 -and $Source.StartsWith("!Srv!", [StringComparison]::OrdinalIgnoreCase))
+}
+
+function Test-SageDataSource {
+    param([string]$Source)
+    if ([string]::IsNullOrWhiteSpace($Source)) { return $false }
+    if ($Source.StartsWith("!Srv!", [StringComparison]::OrdinalIgnoreCase)) {
+        return (Test-SageMobileSource $Source)
+    }
+    return (Test-Path -LiteralPath $Source)
+}
+
+function Resolve-SageDataSource {
+    param([string]$ExplicitSource, [string]$ProgramData, [string]$ExistingConfigPath)
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitSource)) {
+        $source = $ExplicitSource.Trim()
+        if (-not (Test-SageDataSource $source)) { throw "Source Sage explicite invalide ou introuvable." }
+        return $source
+    }
+
+    # Keep the accented path correct in Windows PowerShell 5.1, even without a UTF-8 BOM.
+    $sageRoot = Join-Path $ProgramData "Ciel\Applications\Ciel Gestion Commerciale"
+    $aliasDirectory = Join-Path $sageRoot "Compl$([char]0x00E9)ments utilisateur\Alias"
+    $candidates = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if (Test-Path -LiteralPath $aliasDirectory) {
+        $encoding = [Text.Encoding]::GetEncoding(1252)
+        foreach ($alias in (Get-ChildItem -LiteralPath $aliasDirectory -Filter "*.SgWgcAlias" -File)) {
+            $source = $encoding.GetString([IO.File]::ReadAllBytes($alias.FullName)).Trim()
+            if (Test-SageMobileSource $source) { [void]$candidates.Add($source) }
+        }
+    }
+
+    # Preserve the historical local default and valid non-standard installed configurations.
+    $localSource = Join-Path $sageRoot "YETI FACTORY\CDMDATA"
+    if (Test-Path -LiteralPath $localSource) { [void]$candidates.Add($localSource) }
+    if (Test-Path -LiteralPath $ExistingConfigPath) {
+        $existing = Get-Content -LiteralPath $ExistingConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $source = ([string]$existing.sageDataFile).Trim()
+        if (Test-SageDataSource $source) { [void]$candidates.Add($source) }
+    }
+
+    if ($candidates.Count -eq 0) {
+        throw "Aucune source Sage valide. Indiquez -SageDataFile explicitement."
+    }
+    if ($candidates.Count -gt 1) {
+        throw "Plusieurs sources Sage possibles. Indiquez -SageDataFile explicitement."
+    }
+    foreach ($source in $candidates) { return $source }
+}
+
 if (-not (Test-Path -LiteralPath $scriptSource)) {
     throw "Script du connecteur introuvable : $scriptSource"
 }
-if (-not (Test-Path -LiteralPath $SageDataFile)) {
-    throw "Dossier Sage introuvable : $SageDataFile"
-}
+$SageDataFile = Resolve-SageDataSource -ExplicitSource $SageDataFile `
+    -ProgramData $env:ProgramData -ExistingConfigPath $configPath
 if ($null -eq $Token) {
     $Token = Read-Host "Jeton du connecteur configuré dans Coolify" -AsSecureString
 }
@@ -50,4 +102,9 @@ Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $action -
 Start-ScheduledTask -TaskName $taskName -TaskPath $taskPath
 
 Write-Host "Connecteur installé et prêt. Sage ne sera lu qu'après une demande dans YetiQuote."
+if (Test-SageMobileSource $SageDataFile) {
+    Write-Host "Source Sage : Donnees Mobiles."
+} else {
+    Write-Host "Source Sage : dossier local."
+}
 Write-Host "Journal : $installDirectory\connector.log"

@@ -39,8 +39,12 @@ function Send-SageResult {
 
 if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "Configuration introuvable : $ConfigPath" }
 $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if (-not (Test-Path -LiteralPath $config.sageDataFile)) {
-    throw "Dossier Sage introuvable : $($config.sageDataFile)"
+$sageDataFile = ([string]$config.sageDataFile).Trim()
+if ([string]::IsNullOrWhiteSpace($sageDataFile)) { throw "Source Sage manquante." }
+$isMobileDataSource = $sageDataFile.StartsWith("!Srv!", [StringComparison]::OrdinalIgnoreCase)
+if ($isMobileDataSource -and $sageDataFile.Length -le 5) { throw "Source Sage Donnees Mobiles invalide." }
+if (-not $isMobileDataSource -and -not (Test-Path -LiteralPath $sageDataFile)) {
+    throw "Dossier Sage introuvable : $sageDataFile"
 }
 $secureToken = ConvertTo-SecureString ([string]$config.encryptedToken)
 $credential = New-Object System.Management.Automation.PSCredential("token", $secureToken)
@@ -67,8 +71,10 @@ while ($true) {
             $code = ([string]$request.code_sage).Trim()
             $application = New-Object -ComObject CielGestionCommerciale.Application
             $application.UIEnabled = $false
-            $document = $application.OpenFile([string]$config.sageDataFile, "", "", 0)
-            $engine = $application.CreateEngine(97004)
+            $document = $application.OpenFile($sageDataFile, "", "", 0)
+            # Bind the client engine to the opened document in both Sage modes.
+            # Never fall back to another document or to the application-level engine.
+            $engine = $document.CreateEngine(97004)
             if (-not $engine.Exist($code)) { throw "Le code client $code n'existe pas dans Sage." }
             $null = $engine.Load($code)
 
