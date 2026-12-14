@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ApiBaseUrl = "https://yeti-quote.yeti-lab.fr",
     [string]$SageDataFile = "",
     [securestring]$Token
@@ -27,7 +27,7 @@ function Test-SageDataSource {
 }
 
 function Resolve-SageDataSource {
-    param([string]$ExplicitSource, [string]$ProgramData, [string]$ExistingConfigPath)
+    param([string]$ExplicitSource, [string]$ProgramData, [string]$ExistingSource)
 
     if (-not [string]::IsNullOrWhiteSpace($ExplicitSource)) {
         $source = $ExplicitSource.Trim()
@@ -50,11 +50,8 @@ function Resolve-SageDataSource {
     # Preserve the historical local default and valid non-standard installed configurations.
     $localSource = Join-Path $sageRoot "YETI FACTORY\CDMDATA"
     if (Test-Path -LiteralPath $localSource) { [void]$candidates.Add($localSource) }
-    if (Test-Path -LiteralPath $ExistingConfigPath) {
-        $existing = Get-Content -LiteralPath $ExistingConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        $source = ([string]$existing.sageDataFile).Trim()
-        if (Test-SageDataSource $source) { [void]$candidates.Add($source) }
-    }
+    $source = $ExistingSource.Trim()
+    if (Test-SageDataSource $source) { [void]$candidates.Add($source) }
 
     if ($candidates.Count -eq 0) {
         throw "Aucune source Sage valide. Indiquez -SageDataFile explicitement."
@@ -68,25 +65,71 @@ function Resolve-SageDataSource {
 if (-not (Test-Path -LiteralPath $scriptSource)) {
     throw "Script du connecteur introuvable : $scriptSource"
 }
-$SageDataFile = Resolve-SageDataSource -ExplicitSource $SageDataFile `
-    -ProgramData $env:ProgramData -ExistingConfigPath $configPath
-if ($null -eq $Token) {
-    $Token = Read-Host "Jeton du connecteur configuré dans Coolify" -AsSecureString
+$configExists = Test-Path -LiteralPath $configPath
+$config = [ordered]@{}
+if ($configExists) {
+    try {
+        $existing = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($existing -isnot [pscustomobject]) { throw "Invalid configuration object" }
+        foreach ($property in $existing.PSObject.Properties) {
+            $config[$property.Name] = $property.Value
+        }
+    }
+    catch { throw "Configuration existante illisible. Restaurez le fichier avant de réinstaller." }
 }
-if ($Token.Length -lt 32) {
-    throw "Le jeton doit contenir au moins 32 caractères."
+
+$SageDataFile = Resolve-SageDataSource -ExplicitSource $SageDataFile `
+    -ProgramData $env:ProgramData -ExistingSource ([string]$config.sageDataFile)
+$configChanged = -not $configExists
+if (([string]$config.sageDataFile).Trim() -cne $SageDataFile) {
+    $config.sageDataFile = $SageDataFile
+    $configChanged = $true
+}
+if ($PSBoundParameters.ContainsKey('ApiBaseUrl') -or [string]::IsNullOrWhiteSpace($config.apiBaseUrl)) {
+    if ([string]::IsNullOrWhiteSpace($ApiBaseUrl)) { throw "L'adresse de YetiQuote est vide." }
+    $config.apiBaseUrl = $ApiBaseUrl.TrimEnd("/")
+    $configChanged = $true
+}
+if ([string]::IsNullOrWhiteSpace($config.sourceName)) {
+    $config.sourceName = "$env:COMPUTERNAME / $env:USERNAME"
+    $configChanged = $true
+}
+if ($null -ne $Token -or [string]::IsNullOrWhiteSpace($config.encryptedToken)) {
+    if ($null -eq $Token) {
+        $Token = Read-Host "Jeton du connecteur configuré dans Coolify" -AsSecureString
+    }
+    if ($Token.Length -lt 32) { throw "Le jeton doit contenir au moins 32 caractères." }
+    $config.encryptedToken = ConvertFrom-SecureString $Token
+    $configChanged = $true
+}
+else {
+    try {
+        $storedToken = ConvertTo-SecureString ([string]$config.encryptedToken)
+        $storedToken.Dispose()
+    }
+    catch {
+        throw "Le jeton enregistré est illisible. Utilisez le même compte Windows ou fournissez un jeton de remplacement."
+    }
 }
 
 New-Item -ItemType Directory -Path $installDirectory -Force | Out-Null
 Copy-Item -LiteralPath $scriptSource -Destination $scriptDestination -Force
 
-$config = [ordered]@{
-    apiBaseUrl = $ApiBaseUrl.TrimEnd("/")
-    sageDataFile = $SageDataFile
-    sourceName = "$env:COMPUTERNAME / $env:USERNAME"
-    encryptedToken = ConvertFrom-SecureString $Token
+if ($configChanged) {
+    $temporaryConfig = Join-Path $installDirectory ([IO.Path]::GetRandomFileName())
+    try {
+        $config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $temporaryConfig -Encoding UTF8
+        if ($configExists) {
+            [IO.File]::Replace($temporaryConfig, $configPath, [NullString]::Value)
+        }
+        else {
+            [IO.File]::Move($temporaryConfig, $configPath)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryConfig) { Remove-Item -LiteralPath $temporaryConfig }
+    }
 }
-$config | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 
 $powerShell32 = "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
 $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptDestination`" -ConfigPath `"$configPath`""

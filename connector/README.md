@@ -1,4 +1,4 @@
-# Connecteur clients Sage 50
+﻿# Connecteur clients Sage 50
 
 Ce connecteur Windows lit les fiches clients de Sage 50 via l'interface COM installée avec
 Gestion Commerciale. Il ne modifie aucune donnée Sage. Il attend en arrière-plan sans ouvrir Sage.
@@ -36,13 +36,17 @@ Ne pas publier le contenu des alias ni le fichier `config.json`.
 Le moteur clients COM (`97004`) est créé sur le document Sage ouvert, en local comme en
 Données Mobiles. Aucune lecture de fiche n'a lieu tant qu'aucune demande n'est en attente.
 L'export CSV Sage existant reste indépendant de cette récupération des fiches clients.
+Le journal et YetiQuote indiquent l'étape qui a échoué sans reprendre le détail de l'exception Sage.
 
 ### Mise à jour d'un poste existant
 
 Vérifier qu'aucune synchronisation n'est en cours ; sauvegarder le script installé,
 le `config.json` et la définition de la tâche planifiée, dans un emplacement protégé
 sur le même poste. Arrêter la tâche existante avant de réinstaller avec le même compte
-Windows. Vérifier la source voulue et saisir le jeton sans le transmettre ni le journaliser.
+Windows. L'adresse de YetiQuote, le nom du connecteur, le jeton chiffré et les autres
+paramètres existants sont conservés. Indiquer `-ApiBaseUrl` ou `-Token` uniquement pour
+remplacer la valeur correspondante. Vérifier la source et préciser `-SageDataFile` si
+plusieurs dossiers sont possibles. Saisir tout nouveau jeton sans le transmettre ni le journaliser.
 Après installation, contrôler que la tâche lance bien le nouveau script et que Sage
 n'est pas ouvert en l'absence de demande. Ne pas laisser un autre connecteur relié à un
 jeu de données différent consommer la même file de demandes pendant la recette.
@@ -55,6 +59,7 @@ Depuis la racine du dépôt, sur Windows PowerShell 5.1 :
 powershell.exe -NoProfile -File .\connector\tests\Test-SageConnector.ps1
 ```
 
-Ce test analyse les scripts et exerce la sélection des sources avec des fichiers temporaires.
-Il n'installe pas le connecteur, n'appelle pas COM et ne contacte ni Sage ni YetiQuote.
+Ce test analyse les scripts et vérifie la sélection des sources et la réinstallation dans
+un répertoire temporaire, avec des tâches planifiées simulées. Il n'appelle pas COM et ne
+contacte ni Sage ni YetiQuote.
 La recette réelle reste nécessaire sur un poste Sage local et un poste Données Mobiles.
