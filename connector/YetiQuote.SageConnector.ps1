@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ConfigPath = "$env:ProgramData\YetiQuote\SageConnector\config.json"
 )
 
@@ -39,8 +39,12 @@ function Send-SageResult {
 
 if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "Configuration introuvable : $ConfigPath" }
 $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if (-not (Test-Path -LiteralPath $config.sageDataFile)) {
-    throw "Dossier Sage introuvable : $($config.sageDataFile)"
+$sageDataFile = ([string]$config.sageDataFile).Trim()
+if ([string]::IsNullOrWhiteSpace($sageDataFile)) { throw "Source Sage manquante." }
+$isMobileDataSource = $sageDataFile.StartsWith("!Srv!", [StringComparison]::OrdinalIgnoreCase)
+if ($isMobileDataSource -and $sageDataFile.Length -le 5) { throw "Source Sage Donnees Mobiles invalide." }
+if (-not $isMobileDataSource -and -not (Test-Path -LiteralPath $sageDataFile)) {
+    throw "Dossier Sage introuvable."
 }
 $secureToken = ConvertTo-SecureString ([string]$config.encryptedToken)
 $credential = New-Object System.Management.Automation.PSCredential("token", $secureToken)
@@ -63,13 +67,28 @@ while ($true) {
         $application = $null
         $document = $null
         $engine = $null
+        $result = [ordered]@{
+            requestId = [string]$request.id
+            source = [string]$config.sourceName
+        }
         try {
+            $failure = "Impossible de démarrer Sage 50. Vérifiez son installation sur le poste du connecteur."
             $code = ([string]$request.code_sage).Trim()
             $application = New-Object -ComObject CielGestionCommerciale.Application
             $application.UIEnabled = $false
-            $document = $application.OpenFile([string]$config.sageDataFile, "", "", 0)
-            $engine = $application.CreateEngine(97004)
-            if (-not $engine.Exist($code)) { throw "Le code client $code n'existe pas dans Sage." }
+            $failure = "Impossible d'ouvrir la source Sage configurée. Vérifiez son accès depuis le poste du connecteur."
+            $document = $application.OpenFile($sageDataFile, "", "", 0)
+            if ($null -eq $document) { throw $failure }
+            # Bind the client engine to the opened document in both Sage modes.
+            # Never fall back to another document or to the application-level engine.
+            $failure = "Impossible d'accéder au moteur des fiches clients Sage."
+            $engine = $document.CreateEngine(97004)
+            if ($null -eq $engine) { throw $failure }
+            $failure = "Impossible de lire la fiche client dans Sage."
+            if (-not $engine.Exist($code)) {
+                $failure = "La fiche client demandée est introuvable dans Sage."
+                throw $failure
+            }
             $null = $engine.Load($code)
 
             $sageClient = [ordered]@{
@@ -117,21 +136,11 @@ while ($true) {
                     mobile = Read-SageField $engine "PortableCtc"
                 }
             }
-            Send-SageResult $endpoint $headers ([ordered]@{
-                requestId = [string]$request.id
-                source = [string]$config.sourceName
-                syncedAt = (Get-Date).ToUniversalTime().ToString("o")
-                client = $sageClient
-            })
-            Write-ConnectorLog "Fiche $code synchronisée à la demande."
+            $result.syncedAt = (Get-Date).ToUniversalTime().ToString("o")
+            $result.client = $sageClient
         }
         catch {
-            Send-SageResult $endpoint $headers ([ordered]@{
-                requestId = [string]$request.id
-                source = [string]$config.sourceName
-                error = $_.Exception.Message
-            })
-            Write-ConnectorLog "Lecture demandée impossible : $($_.Exception.Message)"
+            $result.error = $failure
         }
         finally {
             Release-ComObject $engine
@@ -140,9 +149,12 @@ while ($true) {
             [GC]::Collect()
             [GC]::WaitForPendingFinalizers()
         }
+        Send-SageResult $endpoint $headers $result
+        if ($result.error) { Write-ConnectorLog $result.error }
+        else { Write-ConnectorLog "Fiche Sage synchronisée à la demande." }
     }
     catch {
-        Write-ConnectorLog "Serveur temporairement inaccessible : $($_.Exception.Message)"
+        Write-ConnectorLog "Échange avec YetiQuote interrompu."
         Start-Sleep -Seconds 10
     }
 }
