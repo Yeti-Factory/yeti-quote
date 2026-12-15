@@ -148,7 +148,10 @@ export function sanitizeContraInput(input: ContraInput): ContraInput {
 }
 
 export function resolveContraLineMargePct(
-  line: LineItem,
+  line: Pick<
+    LineItem,
+    "margePct" | "margeConfirmed" | "margeParQuantite" | "margeParQuantiteConfirmed"
+  >,
   quantityIndex: number,
   quantityMarge: number | null | undefined,
   quantityConfirmed: boolean | undefined,
@@ -263,22 +266,17 @@ export function calculerContra(rawInput: ContraInput): CalcOutput {
     let pvUnitForfaits = 0;
     for (const f of forfaitsContra) {
       const share = Q > 0 ? (Number(f.montantGlobal) || 0) / Q : 0;
-      const mYeti = resolveContraMargePct(f.margePct, f.margeConfirmed, mq, mqConfirmed);
+      const mYeti = resolveContraLineMargePct(f, qi, mq, mqConfirmed);
       pvUnitForfaits += pvFromContraSharedRaw(share, coefContra, mYeti);
     }
 
     // Transport / Packaging participe au même partage Contra/Yeti :
     // marge T/P confirmée > marge quantité confirmée > 25 %.
-    const mTP = resolveContraMargePct(tp.margePct, tp.margeConfirmed, mq, mqConfirmed);
+    const mTP = resolveContraLineMargePct(tp, qi, mq, mqConfirmed);
     const pvUnitTP = pvFromContraSharedRaw(tpUnit, coefContra, mTP);
 
     // Outillage : frais fixe unique, divisé par la quantité, puis partage Contra/Yeti.
-    const mOutillage = resolveContraMargePct(
-      outillage.margePct,
-      outillage.margeConfirmed,
-      mq,
-      mqConfirmed,
-    );
+    const mOutillage = resolveContraLineMargePct(outillage, qi, mq, mqConfirmed);
     const pvUnitOutillage = pvFromContraSharedRaw(outillageUnit, coefContra, mOutillage);
 
     // Commission sourcing — refacturée au coût.

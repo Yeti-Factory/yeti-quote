@@ -14,6 +14,7 @@ import {
   resolveMargePct,
   resolveLineMargePct,
   getPrixAchat,
+  getMargeParQuantite,
   getTransportLigneGlobal,
   getTransportLigneUnit,
   isLineActiveForQuantity,
@@ -100,11 +101,15 @@ export function calculerStandard(input: StandardInput): CalcOutput {
     }
     // Transport / Packaging: margin is OPT-IN. Without an explicit margin, it is
     // billed to the client at cost (sans marge).
-    const tpHasMargin = tp.margePct !== null && tp.margePct !== undefined;
-    const mTP = tpHasMargin ? Number(tp.margePct) : 0;
+    const tpHasMargin =
+      getMargeParQuantite(tp, qi) !== null || (tp.margePct !== null && tp.margePct !== undefined);
+    const mTP = getMargeParQuantite(tp, qi) ?? (tpHasMargin ? Number(tp.margePct) : 0);
     pvUnit += tpUnit * (1 + mTP / 100);
-    const outillageHasMargin = outillage.margePct !== null && outillage.margePct !== undefined;
-    const mOutillage = outillageHasMargin ? Number(outillage.margePct) : 0;
+    const outillageHasMargin =
+      getMargeParQuantite(outillage, qi) !== null ||
+      (outillage.margePct !== null && outillage.margePct !== undefined);
+    const mOutillage =
+      getMargeParQuantite(outillage, qi) ?? (outillageHasMargin ? Number(outillage.margePct) : 0);
     pvUnit += outillageUnit * (1 + mOutillage / 100);
     // Sourcing commission → marge par défaut (quantité > défaut) — comportement historique.
     const mSourcing = resolveMargePct(null, mq, params.coef_marge_pct);

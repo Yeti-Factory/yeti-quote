@@ -18,11 +18,13 @@ export type StandsSectionLine = {
   prixUnitaire: number; // achat unitaire
   /** Marge propre à la ligne (%). Vide : hérite de la marge du groupe, puis du dossier. */
   margePct?: number | null;
+  margeParQuantite?: Array<number | null>;
   /** Quantity scenarios proposed for this article. Missing means all (legacy dossiers). */
   quantitesActives?: boolean[];
 };
 
 export type StandsSection = {
+  margeParQuantite?: Array<number | null>;
   libelle: string;
   lignes: StandsSectionLine[];
   /** Displays this section separately in the Options section of client and Sage offers. */
@@ -130,12 +132,20 @@ export function calculerStands(input: StandsInput): CalcOutput & { extra: Stands
 
   function buildGroupsForQuantity(quantityIndex: number) {
     const baseGroupes = sections.map((sec, index) => {
-      const margePct = resolveMargePct(sec.margePct, null, params.coef_marge_pct);
+      const margePct = resolveMargePct(
+        sec.margeParQuantite?.[quantityIndex],
+        sec.margePct,
+        resolveMargePct(null, quantites[quantityIndex]?.margePct, params.coef_marge_pct),
+      );
       const lignes = sec.lignes.map((line) => {
         const active =
           !Array.isArray(line.quantitesActives) || line.quantitesActives[quantityIndex] === true;
         const achat = active ? Number(line.prixUnitaire) || 0 : 0;
-        const lineMargePct = resolveMargePct(line.margePct, null, margePct);
+        const lineMargePct = resolveMargePct(
+          line.margeParQuantite?.[quantityIndex],
+          line.margePct,
+          margePct,
+        );
         const facteur = (1 + lineMargePct / 100) * (1 + params.marge_crea_pct / 100);
         return { active, achat, margePct: lineMargePct, pvTotalHorsFrais: achat * facteur };
       });

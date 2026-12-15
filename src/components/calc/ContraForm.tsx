@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { resizeMarginColumns, syncQuantityMargins } from "@/lib/calculs/marginSync";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -66,13 +67,30 @@ export function ContraForm({
     onChange({
       ...value,
       quantites: newQ,
-      achatsContra: syncLinesWithQuantites(value.quantites, newQ, value.achatsContra),
-      transportPackaging: syncTransportWithQuantites(
+      achatsContra: syncQuantityMargins(
         value.quantites,
         newQ,
-        value.transportPackaging,
+        syncLinesWithQuantites(value.quantites, newQ, value.achatsContra),
+        CONTRA_STANDARD_MARGE_PCT,
       ),
-      outillage: syncOutillageWithQuantites(value.quantites, newQ, value.outillage),
+      forfaitsContra: syncQuantityMargins(
+        value.quantites,
+        newQ,
+        value.forfaitsContra.map((line) => resizeMarginColumns(value.quantites, newQ, line)),
+        CONTRA_STANDARD_MARGE_PCT,
+      ),
+      transportPackaging: syncQuantityMargins(
+        value.quantites,
+        newQ,
+        [syncTransportWithQuantites(value.quantites, newQ, value.transportPackaging)],
+        CONTRA_STANDARD_MARGE_PCT,
+      )[0],
+      outillage: syncQuantityMargins(
+        value.quantites,
+        newQ,
+        [syncOutillageWithQuantites(value.quantites, newQ, value.outillage)],
+        CONTRA_STANDARD_MARGE_PCT,
+      )[0],
     });
   }
   function setTP(next: TransportPackaging) {

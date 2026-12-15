@@ -26,7 +26,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   pvFromContraSharedRaw,
   resolveContraLineMargePct,
-  resolveContraMargePct,
   sanitizeContraInput,
 } from "@/lib/calculs/contra";
 import {
@@ -72,6 +71,7 @@ type OfferScenarioSummary = {
   optionsTotalHT: number;
   totalHT: number;
   vat: number;
+  vatRate: number;
   totalTTC: number;
 };
 
@@ -302,7 +302,7 @@ function buildPrototypePlainText(copy: OfferCopy, prototype: OfferPrototype | nu
   if (!prototype) return "";
   const lines = [
     copy.prototype.toUpperCase(),
-    `${copy.prototypePrice} : ${copy.money(prototype.priceHT)} ${copy.net} (${copy.money(prototype.priceHT * 1.2)} ${copy.gross})`,
+    `${copy.prototypePrice} : ${copy.money(prototype.priceHT)} ${copy.net} (${copy.money(prototype.priceHT * (1 + copy.vatRate))} ${copy.gross})`,
   ];
   if (prototype.description) lines.push(`${copy.description} : ${prototype.description}`);
   if (prototype.comment) lines.push(`${copy.comment} : ${prototype.comment}`);
@@ -316,7 +316,7 @@ function buildPrototypeHtmlRow(copy: OfferCopy, prototype: OfferPrototype | null
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};border-left:4px solid ${YETI_ORANGE};background:#fffaf6;font-family:${FONT};">
         <tr><td style="padding:11px 12px;color:${MAIL_TEXT};">
           <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:${YETI_ORANGE};">${copy.prototype}</div>
-          <div style="margin-top:3px;font-size:15px;font-weight:800;">${escapeHtml(copy.money(prototype.priceHT))} ${copy.net} <span style="font-size:11px;font-weight:500;color:${MAIL_MUTED};">(${escapeHtml(copy.money(prototype.priceHT * 1.2))} ${copy.gross})</span></div>
+          <div style="margin-top:3px;font-size:15px;font-weight:800;">${escapeHtml(copy.money(prototype.priceHT))} ${copy.net} <span style="font-size:11px;font-weight:500;color:${MAIL_MUTED};">(${escapeHtml(copy.money(prototype.priceHT * (1 + copy.vatRate)))} ${copy.gross})</span></div>
           ${prototype.description ? `<div style="margin-top:8px;font-size:12px;"><strong>${copy.description} :</strong><br />${multilineHtml(prototype.description)}</div>` : ""}
           ${prototype.comment ? `<div style="margin-top:7px;font-size:11px;color:${MAIL_MUTED};"><strong>${copy.comment} :</strong><br />${multilineHtml(prototype.comment)}</div>` : ""}
         </td></tr>
@@ -510,8 +510,8 @@ function buildContraRows(
   const quantiteConfirmed = quantiteRow?.margeConfirmed;
   const coefContra = Number(payload?.params?.coef_contra_pct) || 0;
   const contraFactor = 1 + coefContra / 100;
-  const margeFor = (m: number | null | undefined, c: boolean | undefined) =>
-    resolveContraMargePct(m, c, quantiteMarge, quantiteConfirmed);
+  const margeFor = (line: any) =>
+    resolveContraLineMargePct(line ?? {}, scenarioIndex, quantiteMarge, quantiteConfirmed);
 
   let achatsContraUnit = 0;
   let achatsContraBasisUnit = 0;
@@ -581,7 +581,7 @@ function buildContraRows(
   const optionsForfaitsRows: OfferRow[] = [];
   for (const [index, line] of (payload?.forfaitsContra ?? []).entries()) {
     const share = quantite > 0 ? (Number(line?.montantGlobal) || 0) / quantite : 0;
-    const margeYeti = margeFor(line?.margePct, line?.margeConfirmed);
+    const margeYeti = margeFor(line);
     const lineUnit = pvFromContraSharedRaw(share, coefContra, margeYeti);
     const lineDetail = buildLineDetail(copy, line, `${copy.fixedFee} ${index + 1}`);
     if (isOptionLine(line)) {
@@ -630,10 +630,7 @@ function buildContraRows(
   rows.push(...optionsForfaitsRows);
 
   const tpUnit = Number(scenario.transportPackagingUnit) || 0;
-  const tpMarge = margeFor(
-    payload?.transportPackaging?.margePct,
-    payload?.transportPackaging?.margeConfirmed,
-  );
+  const tpMarge = margeFor(payload?.transportPackaging);
   addRow(
     rows,
     copy.transport,
@@ -646,7 +643,7 @@ function buildContraRows(
   );
 
   const outillageUnit = Number(scenario.outillageUnit) || 0;
-  const outillageMarge = margeFor(payload?.outillage?.margePct, payload?.outillage?.margeConfirmed);
+  const outillageMarge = margeFor(payload?.outillage);
   addRow(
     rows,
     copy.tooling,
@@ -859,8 +856,8 @@ function prepareGlobalTransportSummaries(
       mainRows,
       mainTotalHT,
       totalHT,
-      vat: totalHT * 0.2,
-      totalTTC: totalHT * 1.2,
+      vat: totalHT * summary.vatRate,
+      totalTTC: totalHT * (1 + summary.vatRate),
     };
   });
 
@@ -908,8 +905,8 @@ function prepareToolingSummaries(
       mainRows,
       mainTotalHT,
       totalHT,
-      vat: totalHT * 0.2,
-      totalTTC: totalHT * 1.2,
+      vat: totalHT * summary.vatRate,
+      totalTTC: totalHT * (1 + summary.vatRate),
     };
   });
 
@@ -943,7 +940,7 @@ function summarizeRows(copy: OfferCopy, rows: OfferRow[], scenario: any): OfferS
   const mainTotalHT = rowsTotal(mainRows);
   const optionsTotalHT = rowsTotal(optionRows);
   const totalHT = mainTotalHT + optionsTotalHT;
-  const vat = totalHT * 0.2;
+  const vat = roundCurrency(totalHT * copy.vatRate);
   const totalTTC = totalHT + vat;
 
   return {
@@ -955,6 +952,7 @@ function summarizeRows(copy: OfferCopy, rows: OfferRow[], scenario: any): OfferS
     optionsTotalHT,
     totalHT,
     vat,
+    vatRate: copy.vatRate,
     totalTTC,
   };
 }
@@ -2155,7 +2153,11 @@ export function OfferEmailDialog({
   const offer = useMemo(() => {
     if (scenarioItems.length === 0 || needsTranslation) return null;
 
-    const copy = offerCopy(language, language === "en" ? translation.data : undefined);
+    const copy = offerCopy(
+      language,
+      language === "en" ? translation.data : undefined,
+      payload?.vatExempt === true,
+    );
     const clientName = cleanLabel(dossier?.clients?.entreprise, "");
     const contactName = buildOfferContactName(dossier, language);
     const clientEmail = cleanLabel(dossier?.email || dossier?.clients?.email, "");
@@ -2227,7 +2229,7 @@ export function OfferEmailDialog({
         const mainTotalHT = rowsTotal(mainRows) + globalTransportHT + globalToolingHT;
         const optionsTotalHT = rowsTotal(optionRows);
         const totalHT = mainTotalHT + optionsTotalHT;
-        const vat = totalHT * 0.2;
+        const vat = roundCurrency(totalHT * copy.vatRate);
         const totalTTC = totalHT + vat;
         const carbonQuantities = scenarioItems.map((item) => ({
           label: `${copy.qty} ${Number(item.scenario.quantite).toLocaleString(copy.locale)}`,
@@ -2361,7 +2363,7 @@ export function OfferEmailDialog({
     const mainTotalHT = rowsTotal(mainRows);
     const optionsTotalHT = rowsTotal(optionRows);
     const totalHT = mainTotalHT + optionsTotalHT;
-    const vat = totalHT * 0.2;
+    const vat = roundCurrency(totalHT * copy.vatRate);
     const totalTTC = totalHT + vat;
     const plainText = buildPlainTextEmail({
       copy,

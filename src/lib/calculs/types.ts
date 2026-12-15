@@ -74,6 +74,8 @@ export type LineItem = {
 };
 
 export type LineForfait = {
+  margeParQuantite?: Array<number | null>;
+  margeParQuantiteConfirmed?: boolean[];
   fournisseur?: string;
   libelle: string;
   /** Displays this line separately in the Options section of the client offer. */
@@ -178,7 +180,10 @@ export function reshapeTransportParQuantite(line: LineItem, count: number): numb
 }
 
 /** Resolve the optional line margin for one quantity column. */
-export function getMargeParQuantite(line: LineItem, index: number): number | null {
+export function getMargeParQuantite(
+  line: Pick<LineItem, "margeParQuantite">,
+  index: number,
+): number | null {
   const arr = line.margeParQuantite;
   if (Array.isArray(arr) && index >= 0 && index < arr.length) {
     const v = arr[index] as unknown;
@@ -191,13 +196,19 @@ export function getMargeParQuantite(line: LineItem, index: number): number | nul
 }
 
 /** Resolve the Contra confirmation flag for one quantity-column margin. */
-export function getMargeParQuantiteConfirmed(line: LineItem, index: number): boolean {
+export function getMargeParQuantiteConfirmed(
+  line: Pick<LineItem, "margeParQuantiteConfirmed">,
+  index: number,
+): boolean {
   const arr = line.margeParQuantiteConfirmed;
   return Array.isArray(arr) && index >= 0 && index < arr.length && arr[index] === true;
 }
 
 /** Ensure a line's `margeParQuantite` has exactly `count` entries. */
-export function reshapeMargeParQuantite(line: LineItem, count: number): Array<number | null> {
+export function reshapeMargeParQuantite(
+  line: Pick<LineItem, "margeParQuantite">,
+  count: number,
+): Array<number | null> {
   const arr = Array.isArray(line.margeParQuantite)
     ? line.margeParQuantite.map((v) => {
         const raw = v as unknown;
@@ -212,7 +223,10 @@ export function reshapeMargeParQuantite(line: LineItem, count: number): Array<nu
 }
 
 /** Ensure Contra confirmation flags are aligned with quantity-column margins. */
-export function reshapeMargeParQuantiteConfirmed(line: LineItem, count: number): boolean[] {
+export function reshapeMargeParQuantiteConfirmed(
+  line: Pick<LineItem, "margeParQuantiteConfirmed">,
+  count: number,
+): boolean[] {
   const arr = Array.isArray(line.margeParQuantiteConfirmed)
     ? line.margeParQuantiteConfirmed.map((v) => v === true)
     : [];
@@ -225,6 +239,8 @@ export type AmountPricingMode = "global" | "per_quantity";
 
 /** Transport / Packaging: one quote-wide amount or one amount per quantity scenario. */
 export type TransportPackaging = {
+  margeParQuantite?: Array<number | null>;
+  margeParQuantiteConfirmed?: boolean[];
   montantsGlobaux: number[];
   /** One amount for the whole quote, reused and divided by each scenario quantity. */
   montantGlobal?: number;
@@ -280,6 +296,8 @@ export function normalizeTransportPackaging(input: unknown, count: number): Tran
     departementDepart: String(o.departementDepart ?? "").trim(),
     margePct: m === undefined || m === null || m === "" ? null : Number(m),
     margeConfirmed: o.margeConfirmed === true,
+    margeParQuantite: reshapeMargeParQuantite(o, count),
+    margeParQuantiteConfirmed: reshapeMargeParQuantiteConfirmed(o, count),
   };
 }
 
@@ -297,6 +315,8 @@ export function getTransportPackagingGlobal(value: TransportPackaging, index: nu
  * Outillage: one fixed quote-wide amount or one total amount per quantity scenario.
  */
 export type Outillage = {
+  margeParQuantite?: Array<number | null>;
+  margeParQuantiteConfirmed?: boolean[];
   montantGlobal: number;
   montantsParQuantite?: number[];
   pricingMode?: AmountPricingMode;
@@ -325,6 +345,8 @@ export function normalizeOutillage(input: unknown, count = 0): Outillage {
     pricingMode: o.pricingMode === "per_quantity" ? "per_quantity" : "global",
     margePct: m === undefined || m === null || m === "" ? null : Number(m),
     margeConfirmed: o.margeConfirmed === true,
+    margeParQuantite: reshapeMargeParQuantite(o, count),
+    margeParQuantiteConfirmed: reshapeMargeParQuantiteConfirmed(o, count),
   };
 }
 

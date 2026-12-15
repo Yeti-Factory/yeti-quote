@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { resetIndividualMargins, syncQuantityMargins } from "@/lib/calculs/marginSync";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card } from "@/components/ui/card";
@@ -29,19 +30,43 @@ export function StandardForm({
   const tp = normalizeTransportPackaging(value.transportPackaging, value.quantites.length);
   const outillage = normalizeOutillage(value.outillage, value.quantites.length);
   function setParams(p: Partial<StandardParams>) {
-    onChange({ ...value, params: { ...value.params, ...p } });
+    const reset =
+      p.coef_marge_pct !== undefined && p.coef_marge_pct !== value.params.coef_marge_pct;
+    onChange({
+      ...value,
+      params: { ...value.params, ...p },
+      ...(reset
+        ? {
+            quantites: value.quantites.map((q) => ({ ...q, margePct: null })),
+            achatsPrincipaux: value.achatsPrincipaux.map(resetIndividualMargins),
+            transportPackaging: { ...resetIndividualMargins(tp), margePct: p.coef_marge_pct },
+            outillage: { ...resetIndividualMargins(outillage), margePct: p.coef_marge_pct },
+          }
+        : {}),
+    });
   }
   function handleQuantitesChange(newQ: Quantite[]) {
     onChange({
       ...value,
       quantites: newQ,
-      achatsPrincipaux: syncLinesWithQuantites(value.quantites, newQ, value.achatsPrincipaux),
-      transportPackaging: syncTransportWithQuantites(
+      achatsPrincipaux: syncQuantityMargins(
         value.quantites,
         newQ,
-        value.transportPackaging,
+        syncLinesWithQuantites(value.quantites, newQ, value.achatsPrincipaux),
+        value.params.coef_marge_pct,
       ),
-      outillage: syncOutillageWithQuantites(value.quantites, newQ, value.outillage),
+      transportPackaging: syncQuantityMargins(
+        value.quantites,
+        newQ,
+        [syncTransportWithQuantites(value.quantites, newQ, value.transportPackaging)],
+        value.params.coef_marge_pct,
+      )[0],
+      outillage: syncQuantityMargins(
+        value.quantites,
+        newQ,
+        [syncOutillageWithQuantites(value.quantites, newQ, value.outillage)],
+        value.params.coef_marge_pct,
+      )[0],
     });
   }
   function setTP(next: TransportPackaging) {

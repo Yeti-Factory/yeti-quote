@@ -1,3 +1,4 @@
+import { QuoteTaxForm } from "@/components/calc/QuoteTaxForm";
 import { createFileRoute, Link, useNavigate, useBlocker } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -328,6 +329,7 @@ function convertBetweenStandardAndContra(
   if (!converted) return null;
   return {
     ...converted,
+    vatExempt: input.vatExempt === true,
     ...(input.carbonEstimate ? { carbonEstimate: input.carbonEstimate } : {}),
     ...(input.offerMailImage ? { offerMailImage: input.offerMailImage } : {}),
     ...(input.offerPrototype ? { offerPrototype: input.offerPrototype } : {}),
@@ -1009,6 +1011,10 @@ function DossierDetail() {
           </Card>
 
           <div className="space-y-4">
+            <QuoteTaxForm
+              exempt={payload.vatExempt === true}
+              onChange={(vatExempt) => setPayload({ ...payload, vatExempt })}
+            />
             <CommonOfferInfoForm
               value={payload.offerCommonInfo}
               onChange={(offerCommonInfo) => setPayload({ ...payload, offerCommonInfo })}

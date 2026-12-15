@@ -1,7 +1,7 @@
+import { getQuoteTax } from "@/lib/quote-tax";
 import {
   pvFromContraSharedRaw,
   resolveContraLineMargePct,
-  resolveContraMargePct,
   sanitizeContraInput,
 } from "@/lib/calculs/contra";
 import {
@@ -82,6 +82,7 @@ const SAGE_PIECE_HEADERS = [
   "Référence devis",
   "Commentaire",
   "Remarque",
+  "Code TVA",
 ] as const;
 
 function cleanText(value: unknown) {
@@ -383,8 +384,8 @@ function buildContraRows(params: {
   const coefContra = Number(payload?.params?.coef_contra_pct) || 0;
   const contraFactor = 1 + coefContra / 100;
   const commercialUnitPrice = commercialUnitPriceFor(scenario);
-  const margeFor = (m: number | null | undefined, c: boolean | undefined) =>
-    resolveContraMargePct(m, c, quantiteMarge, quantiteConfirmed);
+  const margeFor = (line: any) =>
+    resolveContraLineMargePct(line ?? {}, scenarioIndex, quantiteMarge, quantiteConfirmed);
   let mainRows: SageExportRow[] = [];
   const optionRows: SageExportRow[] = [];
 
@@ -415,11 +416,7 @@ function buildContraRows(params: {
 
   for (const [index, line] of (payload?.forfaitsContra ?? []).entries()) {
     const share = quantity > 0 ? (Number(line?.montantGlobal) || 0) / quantity : 0;
-    const unit = pvFromContraSharedRaw(
-      share,
-      coefContra,
-      margeFor(line?.margePct, line?.margeConfirmed),
-    );
+    const unit = pvFromContraSharedRaw(share, coefContra, margeFor(line));
     const isOption = isOptionLine(line);
     addCalculatedRow(isOption ? optionRows : mainRows, {
       dossier,
@@ -436,10 +433,7 @@ function buildContraRows(params: {
   }
 
   const tpUnit = Number(scenario.transportPackagingUnit) || 0;
-  const tpMarge = margeFor(
-    payload?.transportPackaging?.margePct,
-    payload?.transportPackaging?.margeConfirmed,
-  );
+  const tpMarge = margeFor(payload?.transportPackaging);
   addCalculatedRow(mainRows, {
     dossier,
     meta,
@@ -454,7 +448,7 @@ function buildContraRows(params: {
   });
 
   const outillageUnit = Number(scenario.outillageUnit) || 0;
-  const outillageMarge = margeFor(payload?.outillage?.margePct, payload?.outillage?.margeConfirmed);
+  const outillageMarge = margeFor(payload?.outillage);
   addCalculatedRow(mainRows, {
     dossier,
     meta,
@@ -753,7 +747,10 @@ export function prepareSageQuoteRows(params: {
   const selectedRows = Array.isArray(selectedLineNumbers)
     ? allRows.filter((row) => selectedLineNumbers.includes(row.numeroLigne))
     : allRows;
-  const commercialRows = applySageCommercialRounding(selectedRows);
+  const commercialRows = applySageCommercialRounding(selectedRows).map((row) => ({
+    ...row,
+    tauxTVA: getQuoteTax(params.payload).rate,
+  }));
   const lineMode = params.options?.lineMode ?? "detailed";
 
   if (lineMode === "detailed") return renumberRows(commercialRows);
@@ -814,6 +811,7 @@ export function makeSageQuoteCsv(params: {
     cleanText(params.meta.objet || params.dossier?.objet),
     "",
     cleanText(params.payload?.offerCommonInfo?.title),
+    "",
   ]
     .map((value) => csvText(value, delimiter))
     .join(delimiter);
@@ -835,6 +833,7 @@ export function makeSageQuoteCsv(params: {
       "",
       "",
       "",
+      getQuoteTax(params.payload).sageCode,
     ]
       .map((value, index) =>
         [9, 10, 11].includes(index) ? String(value) : csvText(value, delimiter),
@@ -859,6 +858,7 @@ export function makeSageQuoteCsv(params: {
       "",
       "",
       "T",
+      "",
       "",
     ]
       .map((value) => csvText(value, delimiter))
