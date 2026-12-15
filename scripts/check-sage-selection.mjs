@@ -77,7 +77,7 @@ try {
     options: { selectedLineNumbers: selectedMain, lineMode: "single_total" },
   });
   const dataLines = csv.split("\r\n").filter(Boolean);
-  assert.ok(dataLines.every((line) => line.split("\t").length === 16));
+  assert.ok(dataLines.every((line) => line.split("\t").length === 17));
   assert.equal(dataLines.filter((line) => line.startsWith("L\t")).length, 2);
   const headerFields = dataLines[1].split("\t");
   assert.equal(headerFields[13], "REF-CLIENT");

@@ -1,4 +1,9 @@
 import { Input } from "@/components/ui/input";
+import {
+  resetIndividualMargins,
+  resizeMarginColumns,
+  syncQuantityMargins,
+} from "@/lib/calculs/marginSync";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -50,7 +55,23 @@ export function StandsForm({
   onChange: (v: StandsInput) => void;
 }) {
   function setParams(p: Partial<StandsParams>) {
-    onChange({ ...value, params: { ...value.params, ...p } });
+    const reset =
+      p.coef_marge_pct !== undefined && p.coef_marge_pct !== value.params.coef_marge_pct;
+    onChange({
+      ...value,
+      params: { ...value.params, ...p },
+      ...(reset
+        ? {
+            quantites: value.quantites.map((q) => ({ ...q, margePct: null })),
+            sections: value.sections.map((section) => ({
+              ...section,
+              margePct: null,
+              margeParQuantite: undefined,
+              lignes: section.lignes.map(resetIndividualMargins),
+            })),
+          }
+        : {}),
+    });
   }
 
   function moveSection(from: number, to: number) {
@@ -74,20 +95,32 @@ export function StandsForm({
       }
     }
     const sections = value.sections.map((section) => ({
-      ...section,
-      lignes: section.lignes.map((line) => {
-        const wasExplicit = Array.isArray(line.quantitesActives);
-        const active = wasExplicit
-          ? line.quantitesActives!.slice(0, oldQuantites.length).map((item) => item === true)
-          : Array.from({ length: oldQuantites.length }, () => true);
-        if (nextQuantites.length > oldQuantites.length) {
-          while (active.length < nextQuantites.length) active.push(wasExplicit ? false : true);
-        } else if (removedIndex >= 0) {
-          active.splice(removedIndex, 1);
-        }
-        active.length = nextQuantites.length;
-        return { ...line, quantitesActives: active };
-      }),
+      ...syncQuantityMargins(
+        oldQuantites,
+        nextQuantites,
+        [resizeMarginColumns(oldQuantites, nextQuantites, section)],
+        value.params.coef_marge_pct,
+      )[0],
+      lignes: syncQuantityMargins(
+        oldQuantites,
+        nextQuantites,
+        section.lignes.map((line) => {
+          const wasExplicit = Array.isArray(line.quantitesActives);
+          const active = wasExplicit
+            ? line.quantitesActives!.slice(0, oldQuantites.length).map((item) => item === true)
+            : Array.from({ length: oldQuantites.length }, () => true);
+          if (nextQuantites.length > oldQuantites.length) {
+            while (active.length < nextQuantites.length) active.push(wasExplicit ? false : true);
+          } else if (removedIndex >= 0) {
+            active.splice(removedIndex, 1);
+          }
+          active.length = nextQuantites.length;
+          const margins = [...(line.margeParQuantite ?? [])];
+          if (removedIndex >= 0) margins.splice(removedIndex, 1);
+          return { ...line, quantitesActives: active, margeParQuantite: margins };
+        }),
+        value.params.coef_marge_pct,
+      ),
     }));
     onChange({ ...value, quantites: nextQuantites, sections });
   }
@@ -116,7 +149,7 @@ export function StandsForm({
         const groupe = out.extra.groupes[si];
         const groupTitle = resolveStandsSectionLabel(sec, si);
         const isTransportSection = isStandsTransportSection(sec, groupTitle);
-        const inheritedGroupMargin = sec.margePct ?? value.params.coef_marge_pct;
+        const inheritedGroupMargin = groupe?.margePct ?? value.params.coef_marge_pct;
         // An empty group shows a first editable row without changing the saved quote.
         const lines = sec.lignes.length ? sec.lignes : [createStandLine(value.quantites.length)];
         const setLines = (lignes: StandsSectionLine[]) =>
@@ -159,12 +192,14 @@ export function StandsForm({
                   step="0.01"
                   className="h-8"
                   placeholder={`Héritée : ${Number(value.params.coef_marge_pct).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %`}
-                  value={sec.margePct ?? ""}
+                  value={sec.margeParQuantite?.[0] ?? sec.margePct ?? ""}
                   onChange={(e) => {
                     const next = [...value.sections];
                     next[si] = {
                       ...sec,
                       margePct: e.target.value === "" ? null : Number(e.target.value),
+                      margeParQuantite: undefined,
+                      lignes: sec.lignes.map(resetIndividualMargins),
                     };
                     onChange({ ...value, sections: next });
                   }}
@@ -296,12 +331,13 @@ export function StandsForm({
                     <Input
                       type="number"
                       step="0.01"
-                      value={l.margePct ?? ""}
+                      value={l.margeParQuantite?.[0] ?? l.margePct ?? ""}
                       placeholder={`Héritée : ${Number(inheritedGroupMargin).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %`}
                       className="text-right tabular-nums"
                       onChange={(e) =>
                         updateLine(li, {
                           margePct: e.target.value === "" ? null : Number(e.target.value),
+                          margeParQuantite: undefined,
                         })
                       }
                     />

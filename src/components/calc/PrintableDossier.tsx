@@ -6,6 +6,7 @@ import {
   normalizeTransportPackaging,
   normalizeOutillage,
   getPrixAchat,
+  getMargeParQuantite,
   getTransportLigneGlobal,
   getTransportLigneUnit,
   resolveLineMargePct,
@@ -207,9 +208,12 @@ function LineTable({
                     <td className="num">{fmtEUR(globalAmount)}</td>
                   )}
                   <td className="num">
-                    {(l.margePct ?? defaultMargePct).toLocaleString("fr-FR", {
-                      maximumFractionDigits: 2,
-                    })}{" "}
+                    {(l.margeParQuantite?.[0] ?? l.margePct ?? defaultMargePct).toLocaleString(
+                      "fr-FR",
+                      {
+                        maximumFractionDigits: 2,
+                      },
+                    )}{" "}
                     %
                   </td>
                   {qs.map((q, qi) => {
@@ -291,7 +295,6 @@ function TransportPackagingTable({
   if (qs.length === 0) return null;
   const tp = normalizeTransportPackaging(transportPackaging, qs.length);
   const hasMargin = tp.margePct !== null && tp.margePct !== undefined;
-  const contraFactor = 1 + (contraCoefPct ?? 0) / 100;
   const defaultMargin = defaultMargePct ?? 0;
   const marginLabel = hasMargin
     ? `Marge ${Number(tp.margePct).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %`
@@ -324,15 +327,14 @@ function TransportPackagingTable({
           {qs.map((q, i) => {
             const g = getTransportPackagingGlobal(tp, i);
             const unit = q.qty > 0 ? g / q.qty : 0;
-            const effectiveMargin = useDefaultMarginWhenEmpty
-              ? resolveMargePct(tp.margePct, q.margePct, defaultMargin)
-              : hasMargin
-                ? Number(tp.margePct)
-                : 0;
+            const effectiveMargin =
+              contraCoefPct !== undefined
+                ? resolveContraLineMargePct(tp, i, q.margePct, q.margeConfirmed)
+                : (getMargeParQuantite(tp, i) ?? (hasMargin ? Number(tp.margePct) : 0));
             const pv =
-              hasMargin || useDefaultMarginWhenEmpty
-                ? pvFromContraSharedRaw(unit, contraCoefPct ?? 0, effectiveMargin)
-                : unit * contraFactor;
+              contraCoefPct !== undefined
+                ? pvFromContraSharedRaw(unit, contraCoefPct, effectiveMargin)
+                : unit * (1 + effectiveMargin / 100);
             return (
               <tr key={i}>
                 <td>Qté {q.qty.toLocaleString("fr-FR")}</td>
@@ -422,11 +424,9 @@ function OutillageTable({
             <td>PV unitaire répercuté</td>
             {qs.map((q, i) => {
               const unit = q.qty > 0 ? getOutillageGlobal(out, i) / q.qty : 0;
-              const effectiveMargin = useDefaultMarginWhenEmpty
-                ? resolveMargePct(out.margePct, q.margePct, defaultMargin)
-                : hasMargin
-                  ? Number(out.margePct)
-                  : 0;
+              const effectiveMargin = isContra
+                ? resolveContraLineMargePct(out, i, q.margePct, q.margeConfirmed)
+                : (getMargeParQuantite(out, i) ?? (hasMargin ? Number(out.margePct) : 0));
               const pv = isContra
                 ? pvFromContraSharedRaw(unit, contraCoefPct ?? 0, effectiveMargin)
                 : unit * (1 + effectiveMargin / 100);

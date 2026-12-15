@@ -1,4 +1,5 @@
 import type { LineItem, Outillage, Quantite, TransportPackaging } from "@/lib/calculs/types";
+import { resizeMarginColumns } from "./marginSync";
 import {
   reshapePrixParQuantite,
   reshapeTransportParQuantite,
@@ -94,7 +95,7 @@ export function syncTransportWithQuantites(
     arr.splice(removed, 1);
   }
   arr.length = newQ.length;
-  return { ...normalized, montantsGlobaux: arr };
+  return { ...resizeMarginColumns(oldQ, newQ, normalized), montantsGlobaux: arr };
 }
 
 /** Keep detailed tooling amounts aligned when quantity columns are added or removed. */
@@ -118,5 +119,5 @@ export function syncOutillageWithQuantites(
     amounts.splice(removed, 1);
   }
   amounts.length = newQ.length;
-  return { ...normalized, montantsParQuantite: amounts };
+  return { ...resizeMarginColumns(oldQ, newQ, normalized), montantsParQuantite: amounts };
 }

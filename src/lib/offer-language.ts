@@ -158,12 +158,24 @@ const englishStandNames: Record<string, string> = {
   Options: "Options",
 };
 
-export function offerCopy(language: OfferLanguage, translations?: ReadonlyMap<string, string>) {
+export function offerCopy(
+  language: OfferLanguage,
+  translations?: ReadonlyMap<string, string>,
+  vatExempt = false,
+) {
   const locale = language === "en" ? "en-GB" : "fr-FR";
   return {
     ...(language === "en" ? english : french),
     language,
     locale,
+    vatRate: vatExempt ? 0 : 0.2,
+    vat: vatExempt
+      ? language === "en"
+        ? "VAT exempt (0%)"
+        : "TVA exonérée (0 %)"
+      : language === "en"
+        ? english.vat
+        : french.vat,
     text(value: unknown) {
       const text = String(value ?? "").trim();
       return translations?.get(text) ?? text;

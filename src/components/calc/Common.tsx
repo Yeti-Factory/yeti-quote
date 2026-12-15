@@ -169,6 +169,10 @@ export function QuantitesRow({
           <Plus className="w-3.5 h-3.5 mr-1" /> Ajouter une quantité
         </Button>
       </div>
+      <p className="mb-2 text-xs text-muted-foreground">
+        Modifier la marge d’une quantité l’applique à toutes ses lignes. Vous pouvez ensuite ajuster
+        la marge de chaque article individuellement.
+      </p>
       {quantites.length === 0 ? (
         <div className="border rounded-md px-3 py-4 text-xs text-muted-foreground text-center">
           Aucune quantité. Cliquez sur « Ajouter une quantité ».
@@ -265,11 +269,33 @@ export function LinesTable({
   const editableLines = lines.length ? lines : [createLine()];
 
   function update(i: number, key: string, value: any) {
-    const next = editableLines.map((l, idx) => (idx === i ? { ...l, [key]: value } : l));
+    const next = editableLines.map((l, idx) =>
+      idx === i
+        ? {
+            ...l,
+            [key]: value,
+            ...(key === "margePct"
+              ? { margeParQuantite: undefined, margeParQuantiteConfirmed: undefined }
+              : {}),
+          }
+        : l,
+    );
     onChange(next);
   }
   function updateMarge(i: number, margePct: number | null, margeConfirmed: boolean) {
-    onChange(editableLines.map((l, idx) => (idx === i ? { ...l, margePct, margeConfirmed } : l)));
+    onChange(
+      editableLines.map((l, idx) =>
+        idx === i
+          ? {
+              ...l,
+              margePct,
+              margeConfirmed,
+              margeParQuantite: undefined,
+              margeParQuantiteConfirmed: undefined,
+            }
+          : l,
+      ),
+    );
   }
   function addLine(isOption = false) {
     onChange([...lines, createLine(isOption)]);
@@ -327,8 +353,12 @@ export function LinesTable({
               />
               {margeGuard ? (
                 <GuardedMargeInput
-                  margePct={l.margePct}
-                  margeConfirmed={(l as any).margeConfirmed}
+                  margePct={l.margeParQuantite?.[0] ?? l.margePct}
+                  margeConfirmed={
+                    l.margeParQuantite?.[0] != null
+                      ? l.margeParQuantiteConfirmed?.[0]
+                      : l.margeConfirmed
+                  }
                   guard={margeGuard}
                   className="text-right tabular-nums"
                   onCommit={(m, c) => updateMarge(i, m, c)}
@@ -337,7 +367,7 @@ export function LinesTable({
                 <Input
                   type="number"
                   step="0.01"
-                  value={l.margePct ?? ""}
+                  value={l.margeParQuantite?.[0] ?? l.margePct ?? ""}
                   placeholder={inheritedMarginPlaceholder(defaultMargePct)}
                   className="text-right tabular-nums"
                   onChange={(e) =>
@@ -451,7 +481,22 @@ export function LinesGridTable({
   }
 
   function update(i: number, patch: Partial<LineItem>) {
-    onChange(editableLines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+    onChange(
+      editableLines.map((l, idx) =>
+        idx === i
+          ? {
+              ...l,
+              ...patch,
+              ...(Object.hasOwn(patch, "margePct")
+                ? {
+                    margeParQuantite: undefined,
+                    margeParQuantiteConfirmed: undefined,
+                  }
+                : {}),
+            }
+          : l,
+      ),
+    );
   }
 
   function updatePrice(i: number, col: number, value: number) {
@@ -604,7 +649,7 @@ export function LinesGridTable({
                   ))}
                   {margeGuard ? (
                     <GuardedMargeInput
-                      margePct={l.margePct}
+                      margePct={l.margeParQuantite?.[0] ?? l.margePct}
                       margeConfirmed={l.margeConfirmed}
                       guard={margeGuard}
                       className="text-right tabular-nums"
@@ -614,12 +659,14 @@ export function LinesGridTable({
                     <Input
                       type="number"
                       step="0.01"
-                      value={l.margePct ?? ""}
+                      value={l.margeParQuantite?.[0] ?? l.margePct ?? ""}
                       placeholder={inheritedMarginPlaceholder(defaultMargePct)}
                       className="text-right tabular-nums"
                       onChange={(e) =>
                         update(i, {
                           margePct: e.target.value === "" ? null : Number(e.target.value),
+                          margeParQuantite: undefined,
+                          margeParQuantiteConfirmed: undefined,
                         })
                       }
                     />
@@ -908,8 +955,12 @@ export function TransportPackagingBlock({
             {margeGuard ? (
               <>
                 <GuardedMargeInput
-                  margePct={value?.margePct}
-                  margeConfirmed={value?.margeConfirmed}
+                  margePct={value?.margeParQuantite?.[0] ?? value?.margePct}
+                  margeConfirmed={
+                    value?.margeParQuantite?.[0] != null
+                      ? value?.margeParQuantiteConfirmed?.[0]
+                      : value?.margeConfirmed
+                  }
                   guard={margeGuard}
                   placeholder="Marge %"
                   className="text-right tabular-nums"
@@ -920,6 +971,8 @@ export function TransportPackagingBlock({
                       montantsGlobaux: arr,
                       margePct: m,
                       margeConfirmed: c,
+                      margeParQuantite: undefined,
+                      margeParQuantiteConfirmed: undefined,
                     })
                   }
                 />
@@ -935,13 +988,15 @@ export function TransportPackagingBlock({
                   type="number"
                   step="0.01"
                   placeholder="Marge % (facultatif)"
-                  value={value?.margePct ?? ""}
+                  value={value?.margeParQuantite?.[0] ?? value?.margePct ?? ""}
                   disabled={isPricingDisabled}
                   onChange={(e) =>
                     onChange({
                       ...value,
                       montantsGlobaux: arr,
                       margePct: e.target.value === "" ? null : Number(e.target.value),
+                      margeParQuantite: undefined,
+                      margeParQuantiteConfirmed: undefined,
                     })
                   }
                   className="text-right tabular-nums"
@@ -1137,8 +1192,12 @@ export function OutillageBlock({
             {margeGuard ? (
               <>
                 <GuardedMargeInput
-                  margePct={value?.margePct}
-                  margeConfirmed={value?.margeConfirmed}
+                  margePct={value?.margeParQuantite?.[0] ?? value?.margePct}
+                  margeConfirmed={
+                    value?.margeParQuantite?.[0] != null
+                      ? value?.margeParQuantiteConfirmed?.[0]
+                      : value?.margeConfirmed
+                  }
                   guard={margeGuard}
                   placeholder="Marge %"
                   className="text-right tabular-nums"
@@ -1149,6 +1208,8 @@ export function OutillageBlock({
                       montantsParQuantite: amounts,
                       margePct: m,
                       margeConfirmed: c,
+                      margeParQuantite: undefined,
+                      margeParQuantiteConfirmed: undefined,
                     })
                   }
                 />
@@ -1164,13 +1225,15 @@ export function OutillageBlock({
                   type="number"
                   step="0.01"
                   placeholder="Marge % (facultatif)"
-                  value={value?.margePct ?? ""}
+                  value={value?.margeParQuantite?.[0] ?? value?.margePct ?? ""}
                   onChange={(e) =>
                     onChange({
                       ...value,
                       montantGlobal,
                       montantsParQuantite: amounts,
                       margePct: e.target.value === "" ? null : Number(e.target.value),
+                      margeParQuantite: undefined,
+                      margeParQuantiteConfirmed: undefined,
                     })
                   }
                   className="text-right tabular-nums"

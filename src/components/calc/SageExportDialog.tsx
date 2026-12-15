@@ -1,3 +1,4 @@
+import { getQuoteTax } from "@/lib/quote-tax";
 import { useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
@@ -223,6 +224,13 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
             repris dans la remarque du devis.
           </div>
 
+          <div className="rounded-md border p-3 text-sm">
+            {getQuoteTax(payload).exempt
+              ? "Sans TVA / exonéré — code Sage 0"
+              : "TVA 20 % — code Sage 5"}
+            . Le taux correspondant est transmis à Sage ; le code est rappelé en colonne 17 pour
+            contrôle.
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Label>Code client Sage *</Label>
