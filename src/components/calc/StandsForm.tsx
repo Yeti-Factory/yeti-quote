@@ -161,6 +161,13 @@ export function StandsForm({
           });
         const updateLine = (index: number, patch: Partial<StandsSectionLine>) =>
           setLines(lines.map((line, li) => (li === index ? { ...line, ...patch } : line)));
+        const moveLine = (from: number, to: number) => {
+          if (to < 0 || to >= sec.lignes.length) return;
+          const next = [...sec.lignes];
+          const [moved] = next.splice(from, 1);
+          next.splice(to, 0, moved);
+          setLines(next);
+        };
 
         return (
           <Card key={si} className="p-4 calc-section">
@@ -293,7 +300,7 @@ export function StandsForm({
               </div>
             )}
             <div className="border-2 rounded-md overflow-x-auto calc-table">
-              <div className="grid min-w-[920px] grid-cols-[1fr_160px_140px_130px_140px_36px] gap-2 px-2 py-1.5 border-b-2 bg-muted/40 text-xs uppercase font-bold text-primary">
+              <div className="grid min-w-[980px] grid-cols-[1fr_160px_140px_130px_140px_96px] gap-2 px-2 py-1.5 border-b-2 bg-muted/40 text-xs uppercase font-bold text-primary">
                 <div>Libellé</div>
                 <div>Fournisseur</div>
                 <div className="text-right">Prix achat</div>
@@ -305,7 +312,7 @@ export function StandsForm({
                 {lines.map((l, li) => (
                   <div
                     key={li}
-                    className="calc-row grid min-w-[920px] grid-cols-[1fr_160px_140px_130px_140px_36px] gap-2 px-2 py-1.5 items-center border-b-2 last:border-b-0"
+                    className="calc-row grid min-w-[980px] grid-cols-[1fr_160px_140px_130px_140px_96px] gap-2 px-2 py-1.5 items-center border-b-2 last:border-b-0"
                   >
                     <Input
                       value={l.libelle}
@@ -344,15 +351,43 @@ export function StandsForm({
                     <div className="h-9 rounded-md border bg-primary/5 px-3 py-2 text-right font-semibold tabular-nums text-primary">
                       {fmtEUR(groupe?.lignes?.[li]?.pvTotal ?? 0)}
                     </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Supprimer la ligne ${li + 1} du groupe ${groupTitle}`}
-                      disabled={!sec.lignes.length}
-                      onClick={() => setLines(sec.lignes.filter((_, i) => i !== li))}
-                    >
-                      <Trash2 className="w-4 h-4 text-muted-foreground" />
-                    </Button>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        title="Monter l’article"
+                        aria-label={`Monter l’article ${li + 1} du groupe ${groupTitle}`}
+                        disabled={li === 0}
+                        onClick={() => moveLine(li, li - 1)}
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        title="Descendre l’article"
+                        aria-label={`Descendre l’article ${li + 1} du groupe ${groupTitle}`}
+                        disabled={li >= sec.lignes.length - 1}
+                        onClick={() => moveLine(li, li + 1)}
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        aria-label={`Supprimer la ligne ${li + 1} du groupe ${groupTitle}`}
+                        disabled={!sec.lignes.length}
+                        onClick={() => setLines(sec.lignes.filter((_, i) => i !== li))}
+                      >
+                        <Trash2 className="w-4 h-4 text-muted-foreground" />
+                      </Button>
+                    </div>
                     <div
                       className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
                       style={{ gridColumn: "1 / -1" }}
