@@ -57,6 +57,7 @@ import {
 type OfferRow = {
   rowKey?: string;
   groupCode?: string;
+  section?: { index: number; title?: string };
   designation: string;
   quantity: number;
   unitPrice: number;
@@ -383,11 +384,13 @@ function addRow(
   fixedFeesBasisUnit = 0,
   rowKey?: string,
   groupCode?: string,
+  section?: OfferRow["section"],
 ) {
   if (!Number.isFinite(unitPrice) || Math.abs(unitPrice) < 0.005) return;
   rows.push({
     rowKey,
     groupCode: normalizeOfferGroupCode(groupCode),
+    section,
     designation: cleanLabel(designation, "Prestation"),
     quantity,
     unitPrice,
@@ -719,14 +722,9 @@ function buildStandRows(
         const result = group?.lignes?.[lineIndex];
         if (result?.active === false) continue;
         const lineLabel = cleanLabel(copy.text(line?.libelle), `${copy.line} ${lineIndex + 1}`);
-        const designation =
-          normalizeSearch(line?.libelle) === normalizeSearch(sourceGroupLabel) ||
-          normalizeSearch(lineLabel) === normalizeSearch(groupLabel)
-            ? groupLabel
-            : `${groupLabel} — ${lineLabel}`;
         addRow(
           rows,
-          designation,
+          lineLabel,
           quantite,
           Number(result?.pvTotal) || 0,
           buildOptionRowDetails(copy, line),
@@ -734,6 +732,7 @@ function buildStandRows(
           0,
           `stands-${index}-${lineIndex}`,
           line.offerGroupCode,
+          { index, title: groupLabel },
         );
       }
       continue;
@@ -745,11 +744,7 @@ function buildStandRows(
             .map((line: any, lineIndex: number) =>
               group?.lignes?.[lineIndex]?.active === false
                 ? null
-                : buildLineDetail(
-                    copy,
-                    line,
-                    `${groupLabel} - ${copy.line.toLowerCase()} ${lineIndex + 1}`,
-                  ),
+                : buildLineDetail(copy, line, `${copy.line} ${lineIndex + 1}`),
             )
             .filter((detail: string | null): detail is string => detail !== null)
         : [];
@@ -763,6 +758,8 @@ function buildStandRows(
       groupIsOption,
       0,
       isGlobalTransport ? "stands-global-transport" : `stands-group-${index}`,
+      undefined,
+      isGlobalTransport ? undefined : { index },
     );
   }
 
@@ -1065,11 +1062,20 @@ function buildScenarioSummary(
   return summarizeRows(copy, reconcileRows(rawRows, item.scenario), item.scenario);
 }
 
+function offerSectionHeading(row: OfferRow, previousRow: OfferRow | undefined) {
+  if (row.section && row.section.index !== previousRow?.section?.index) return row.section.title;
+}
+
 function buildPlainRows(copy: OfferCopy, rows: OfferRow[], showLineSubtotals: boolean) {
-  return rows.flatMap((row) => [
-    `- ${row.designation} - ${copy.qtyShort} ${row.quantity.toLocaleString(copy.locale)} - ${copy.unitPriceShort} ${copy.money(row.unitPrice)}${showLineSubtotals ? ` - ${copy.lineTotal} ${copy.money(rowTotal(row))}` : ""}`,
-    ...buildPlainDetailLines(row.details ?? [], "  "),
-  ]);
+  return rows.flatMap((row, index) => {
+    const heading = offerSectionHeading(row, rows[index - 1]);
+    const indent = row.section?.title ? "  " : "";
+    return [
+      ...(heading ? ["", heading] : []),
+      `${indent}- ${row.designation} - ${copy.qtyShort} ${row.quantity.toLocaleString(copy.locale)} - ${copy.unitPriceShort} ${copy.money(row.unitPrice)}${showLineSubtotals ? ` - ${copy.lineTotal} ${copy.money(rowTotal(row))}` : ""}`,
+      ...buildPlainDetailLines(row.details ?? [], `${indent}  `),
+    ];
+  });
 }
 
 function unitPriceFromTotal(summary: OfferScenarioSummary, total: number) {
@@ -1361,20 +1367,30 @@ function buildHtmlEmail(params: {
   } = params;
   const greeting = `${copy.greeting}${contactName ? ` ${contactName}` : ""},`;
   const hasOptions = optionRows.length > 0;
-  const detailHtml = (details: string[] | undefined) =>
-    details?.length
-      ? `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${MAIL_BORDER};color:${MAIL_MUTED};font-size:11px;line-height:1.35;">
-          ${details.map(buildDetailHtml).join("")}
+  const detailHtml = (row: OfferRow) =>
+    row.details?.length
+      ? `<div style="margin-top:6px;${row.section && !row.section.title ? "margin-left:16px;" : ""}padding-top:5px;border-top:1px solid ${MAIL_BORDER};color:${MAIL_MUTED};font-size:11px;line-height:1.35;">
+          ${row.details.map(buildDetailHtml).join("")}
         </div>`
       : "";
   const rowHtml = (rows: OfferRow[]) =>
     rows
-      .map(
-        (row) => `
+      .map((row, index) => {
+        const heading = offerSectionHeading(row, rows[index - 1]);
+        return `
+        ${
+          heading
+            ? `<tr style="break-after:avoid;page-break-after:avoid;">
+          <td style="padding:8px 12px;background:${MAIL_SOFT};border-bottom:1px solid ${MAIL_BORDER};color:${MAIL_TEXT};">
+            <h3 style="margin:0;font-size:12px;font-weight:700;">${escapeHtml(heading)}</h3>
+          </td>
+        </tr>`
+            : ""
+        }
         <tr>
-          <td style="padding:10px 12px;border-bottom:1px solid ${MAIL_BORDER};color:${MAIL_TEXT};font-size:12px;">
+          <td style="padding:10px 12px 10px ${row.section?.title ? 28 : 12}px;border-bottom:1px solid ${MAIL_BORDER};color:${MAIL_TEXT};font-size:12px;">
             <div style="font-weight:700;font-size:13px;">${escapeHtml(row.designation)}</div>
-            ${detailHtml(row.details)}
+            ${detailHtml(row)}
             <table cellpadding="0" cellspacing="0" style="margin-top:10px;width:100%;border-collapse:collapse;border:1px solid ${MAIL_BORDER};font-family:${FONT};">
               <thead>
                 <tr>
@@ -1392,8 +1408,8 @@ function buildHtmlEmail(params: {
               </tbody>
             </table>
           </td>
-        </tr>`,
-      )
+        </tr>`;
+      })
       .join("");
   const offerTable = (title: string, rows: OfferRow[]) =>
     rows.length
