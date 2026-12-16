@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { DuplicateLineButton } from "@/components/calc/DuplicateLineButton";
 import { OfferGroupCodeInput } from "@/components/calc/OfferGroupFields";
 import {
   resetIndividualMargins,
@@ -301,7 +302,7 @@ export function StandsForm({
               </div>
             )}
             <div className="border-2 rounded-md overflow-x-auto calc-table">
-              <div className="grid min-w-[980px] grid-cols-[1fr_160px_140px_130px_140px_96px] gap-2 px-2 py-1.5 border-b-2 bg-muted/40 text-xs uppercase font-bold text-primary">
+              <div className="grid min-w-[1020px] grid-cols-[1fr_160px_140px_130px_140px_128px] gap-2 px-2 py-1.5 border-b-2 bg-muted/40 text-xs uppercase font-bold text-primary">
                 <div>Libellé</div>
                 <div>Fournisseur</div>
                 <div className="text-right">Prix achat</div>
@@ -313,7 +314,7 @@ export function StandsForm({
                 {lines.map((l, li) => (
                   <div
                     key={li}
-                    className="calc-row grid min-w-[980px] grid-cols-[1fr_160px_140px_130px_140px_96px] gap-2 px-2 py-1.5 items-center border-b-2 last:border-b-0"
+                    className="calc-row grid min-w-[1020px] grid-cols-[1fr_160px_140px_130px_140px_128px] gap-2 px-2 py-1.5 items-center border-b-2 last:border-b-0"
                   >
                     <Input
                       value={l.libelle}
@@ -377,6 +378,12 @@ export function StandsForm({
                       >
                         <ArrowDown className="w-4 h-4" />
                       </Button>
+                      <DuplicateLineButton
+                        lines={sec.lignes}
+                        index={li}
+                        onChange={setLines}
+                        groupTitle={groupTitle}
+                      />
                       <Button
                         type="button"
                         size="icon"

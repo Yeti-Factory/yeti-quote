@@ -115,7 +115,7 @@ type OfferCommonInfo = {
 
 type ToolingPresentation = "distributed" | "global";
 
-const FONT = '"Avenir LT Pro Book 45", "Avenir LT Pro", Avenir, Arial, Helvetica, sans-serif';
+const FONT = "'Avenir LT Pro Book 45', 'Avenir LT Pro', Avenir, Arial, Helvetica, sans-serif";
 const YETI_ORANGE = "#ff7900";
 const MAIL_TEXT = "#222222";
 const MAIL_MUTED = "#666666";
@@ -2036,6 +2036,19 @@ function buildHtmlMultiQuantityEmail(params: {
 </div>`;
 }
 
+function compactEmailTypography(html: string) {
+  return html.replace(/ style="([^"]*)"/g, (_attribute, declarations: string) => {
+    const compact = declarations.replace(
+      /(^|;)font-size:\s*(\d+(?:\.\d+)?)px\b/g,
+      (_declaration, separator: string, pixels: string) => {
+        const points = Math.round(((Number(pixels) * 2) / 3) * 4) / 4;
+        return `${separator}font-size:${Math.min(10, Math.max(7.5, points))}pt`;
+      },
+    );
+    return ` style="${compact}"`;
+  });
+}
+
 async function copyRichEmail(html: string, plainText: string) {
   const nav = navigator as Navigator & {
     clipboard?: Clipboard & {
@@ -2057,12 +2070,10 @@ async function copyRichEmail(html: string, plainText: string) {
   await navigator.clipboard.writeText(plainText);
 }
 
-function buildPdfDocument(offer: {
-  subject: string;
-  html: string;
-  previewWidth: number;
-  language: OfferLanguage;
-}) {
+function buildPdfDocument(
+  offer: { subject: string; html: string; previewWidth: number; language: OfferLanguage },
+  logoUrl: string,
+) {
   const printableWidth = 715;
   const scale = Math.min(1, printableWidth / offer.previewWidth);
   const title = offer.subject
@@ -2112,6 +2123,12 @@ function buildPdfDocument(offer: {
         margin: 18px auto;
         transform-origin: top left;
       }
+      .offer-print-logo {
+        display: block;
+        width: 156px;
+        height: auto;
+        margin: 0 0 16px;
+      }
       img { max-width: 100%; }
       @media print {
         .pdf-actions { display: none !important; }
@@ -2131,7 +2148,7 @@ function buildPdfDocument(offer: {
       <span>Choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.</span>
       <button type="button" onclick="window.print()">Enregistrer le PDF</button>
     </div>
-    <div class="offer-print-root">${offer.html}</div>
+    <div class="offer-print-root"><img class="offer-print-logo" src="${escapeHtml(logoUrl)}" alt="Yeti Factory" />${offer.html}</div>
   </body>
 </html>`;
 }
@@ -2591,11 +2608,12 @@ export function OfferEmailDialog({
     toolingPresentation,
     translation.data,
   ]);
+  const emailHtml = offer ? compactEmailTypography(offer.html) : "";
 
   async function copyBody() {
     if (!offer) return;
     try {
-      await copyRichEmail(offer.html, offer.plainText);
+      await copyRichEmail(emailHtml, offer.plainText);
       toast.success("Offre mail copiée");
     } catch (error: any) {
       toast.error(error?.message ?? "Impossible de copier l'offre mail");
@@ -2625,7 +2643,8 @@ export function OfferEmailDialog({
 
     printWindow.opener = null;
     printWindow.document.open();
-    printWindow.document.write(buildPdfDocument(offer));
+    const logoUrl = new URL("/yeti-logo.png", window.location.origin).href;
+    printWindow.document.write(buildPdfDocument(offer, logoUrl));
     printWindow.document.close();
 
     void waitForPrintContent(printWindow)
@@ -2935,7 +2954,7 @@ export function OfferEmailDialog({
               sandbox="allow-same-origin"
               className="block border-0 bg-white"
               style={{ width: offer?.previewWidth ?? 920, maxWidth: "none", height: 320 }}
-              srcDoc={`<!doctype html><html lang="${language}"><head><meta charset="utf-8" /><title>Aperçu du mail</title></head><body style="margin:0;background:#fff;">${offer?.html ?? ""}</body></html>`}
+              srcDoc={`<!doctype html><html lang="${language}"><head><meta charset="utf-8" /><title>Aperçu du mail</title></head><body style="margin:0;background:#fff;">${emailHtml}</body></html>`}
               onLoad={(event) => {
                 const frame = event.currentTarget;
                 frame.style.height = "320px";

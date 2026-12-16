@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { DuplicateLineButton } from "@/components/calc/DuplicateLineButton";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -138,7 +139,7 @@ export function KitsForm({
                 ))}
                 <th className="text-right px-2 py-2 w-32">PV unit.</th>
                 <th className="text-right px-2 py-2 w-32">Total PV</th>
-                <th className="w-8" />
+                <th className="w-16" />
               </tr>
             </thead>
             <tbody>
@@ -189,18 +190,28 @@ export function KitsForm({
                       {fmtEUR(r?.totalPV ?? 0)}
                     </td>
                     <td className="px-2 py-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() =>
-                          onChange({
-                            ...value,
-                            elements: value.elements.filter((_, idx) => idx !== i),
-                          })
-                        }
-                      >
-                        <Trash2 className="w-4 h-4 text-muted-foreground" />
-                      </Button>
+                      <div className="flex justify-end">
+                        <DuplicateLineButton
+                          lines={value.elements}
+                          index={i}
+                          onChange={(elements) => onChange({ ...value, elements })}
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          aria-label={`Supprimer la ligne ${i + 1}`}
+                          onClick={() =>
+                            onChange({
+                              ...value,
+                              elements: value.elements.filter((_, idx) => idx !== i),
+                            })
+                          }
+                        >
+                          <Trash2 className="w-4 h-4 text-muted-foreground" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );
