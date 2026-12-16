@@ -301,7 +301,7 @@ export function StandsForm({
                 </div>
               </div>
             )}
-            <div className="border-2 rounded-md overflow-x-auto calc-table">
+            <div className="ml-3 rounded-md border-2 overflow-x-auto calc-table sm:ml-5">
               <div className="grid min-w-[1020px] grid-cols-[1fr_160px_140px_130px_140px_128px] gap-2 px-2 py-1.5 border-b-2 bg-muted/40 text-xs uppercase font-bold text-primary">
                 <div>Libellé</div>
                 <div>Fournisseur</div>
