@@ -188,6 +188,13 @@ export function offerCopy(
       const text = String(value ?? "").trim();
       return translations?.get(text) ?? text;
     },
+    formattedText(value: unknown) {
+      const source = String(value ?? "");
+      const text = source.trim();
+      if (!text) return "";
+      const translation = translations?.get(text);
+      return translation ? source.replace(text, () => translation) : source;
+    },
     money: (amount: number) =>
       Number.isFinite(amount)
         ? amount.toLocaleString(locale, {

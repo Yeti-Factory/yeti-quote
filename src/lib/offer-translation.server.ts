@@ -49,14 +49,25 @@ function buildTranslationBatches(texts: string[]) {
 
 export class OfferTranslationError extends Error {}
 
+function splitFormattedText(text: string) {
+  return text.split(/\r\n|\r|\n/).map((line) => {
+    const prefix = line.match(/^[ \t]*(?:(?:[-–—•▪●*]|\d+[.)])[ \t]+)?/)?.[0] ?? "";
+    const remainder = line.slice(prefix.length);
+    const content = remainder.trimEnd();
+    return { prefix, content, suffix: remainder.slice(content.length) };
+  });
+}
+
 export async function translateOfferToEnglish(texts: string[], signal: AbortSignal) {
   const key = process.env.DEEPL_AUTH_KEY?.trim();
   if (!key) {
     throw new OfferTranslationError("La traduction anglaise n’est pas encore configurée.");
   }
   const host = key.endsWith(":fx") ? "api-free.deepl.com" : "api.deepl.com";
-  const translations: string[] = [];
-  for (const batch of buildTranslationBatches(texts)) {
+  const formattedTexts = texts.map(splitFormattedText);
+  const lines = [...new Set(formattedTexts.flatMap((text) => text.map((line) => line.content)))];
+  const translations = new Map<string, string>();
+  for (const batch of buildTranslationBatches(lines.filter(Boolean))) {
     const response = await fetch(`https://${host}/v2/translate`, {
       method: "POST",
       headers: { Authorization: `DeepL-Auth-Key ${key}`, "Content-Type": "application/json" },
@@ -76,7 +87,16 @@ export async function translateOfferToEnglish(texts: string[], signal: AbortSign
     if (!result.success || result.data.translations.length !== batch.length) {
       throw new OfferTranslationError("La traduction reçue est incomplète.");
     }
-    translations.push(...result.data.translations.map(({ text }) => text));
+    result.data.translations.forEach(({ text }, index) => {
+      translations.set(batch[index], text.replace(/[ \t]*(?:\r\n|\r|\n)[ \t]*/g, " "));
+    });
   }
-  return translations;
+  return formattedTexts.map((text) =>
+    text
+      .map(
+        ({ prefix, content, suffix }) =>
+          `${prefix}${translations.get(content) ?? content}${suffix}`,
+      )
+      .join("\n"),
+  );
 }

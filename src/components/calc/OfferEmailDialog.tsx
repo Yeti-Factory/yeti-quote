@@ -54,6 +54,8 @@ import {
   type OfferGroupTitles,
 } from "@/lib/offer-groups";
 
+type OfferDetail = { label?: string; description: string };
+
 type OfferRow = {
   rowKey?: string;
   groupCode?: string;
@@ -61,7 +63,7 @@ type OfferRow = {
   designation: string;
   quantity: number;
   unitPrice: number;
-  details?: string[];
+  details?: OfferDetail[];
   isOption?: boolean;
   fixedFeesBasisUnit?: number;
 };
@@ -341,17 +343,16 @@ function buildOfferContactName(dossier: any, language: OfferLanguage) {
   return formatClientGreetingName(dossier?.clients ?? {}, dossier?.contact, language);
 }
 
-function buildLineDetail(copy: OfferCopy, line: any, fallback: string) {
+function buildLineDetail(copy: OfferCopy, line: any, fallback: string): OfferDetail {
   const label = cleanLabel(copy.text(line?.libelle), fallback)
     .replace(/\s+composants?$/i, "")
     .trim();
-  const description = copy.text(line?.descriptif);
-  return description ? `${label}\n${description}` : label;
+  return { label, description: copy.formattedText(line?.descriptif) };
 }
 
-function buildOptionRowDetails(copy: OfferCopy, line: any) {
-  const description = copy.text(line?.descriptif);
-  return description ? [description] : [];
+function buildArticleDetails(copy: OfferCopy, line: any): OfferDetail[] {
+  const description = copy.formattedText(line?.descriptif);
+  return description ? [{ description }] : [];
 }
 
 // Keep each option as its own priced row in Standard and Contra offers.
@@ -363,15 +364,15 @@ function normalizeSearch(value: unknown) {
     .toLowerCase();
 }
 
-function cleanDetails(details: string[] = []) {
+function uniqueDetails(details: OfferDetail[]) {
   const seen = new Set<string>();
-  return details
-    .map((detail) => detail.trim())
-    .filter((detail) => {
-      if (!detail || seen.has(detail)) return false;
-      seen.add(detail);
-      return true;
-    });
+  return details.filter(({ label, description }) => {
+    if (!label && !description) return false;
+    const key = JSON.stringify([label, description]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function addRow(
@@ -379,7 +380,7 @@ function addRow(
   designation: string,
   quantity: number,
   unitPrice: number,
-  details: string[] = [],
+  details: OfferDetail[] = [],
   isOption = false,
   fixedFeesBasisUnit = 0,
   rowKey?: string,
@@ -394,7 +395,7 @@ function addRow(
     designation: cleanLabel(designation, "Prestation"),
     quantity,
     unitPrice,
-    details: cleanDetails(details),
+    details: uniqueDetails(details),
     isOption,
     fixedFeesBasisUnit,
   });
@@ -415,7 +416,7 @@ function buildStandardRows(
 
   let achatsPrincipauxUnit = 0;
   let achatsPrincipauxBasisUnit = 0;
-  const achatsPrincipauxDetails: string[] = [];
+  const achatsPrincipauxDetails: OfferDetail[] = [];
   const optionRows: OfferRow[] = [];
   for (const [index, line] of (payload?.achatsPrincipaux ?? []).entries()) {
     if (!isLineActiveForQuantity(line, scenarioIndex)) continue;
@@ -431,7 +432,7 @@ function buildStandardRows(
         cleanLabel(copy.text(line?.libelle), `${copy.option} ${optionRows.length + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(copy, line),
+        buildArticleDetails(copy, line),
         true,
         lineBase,
         `standard-option-${index}`,
@@ -443,7 +444,7 @@ function buildStandardRows(
         cleanLabel(copy.text(line?.libelle), `${copy.item} ${index + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(copy, line),
+        buildArticleDetails(copy, line),
         false,
         lineBase,
         `standard-main-${index}`,
@@ -533,7 +534,7 @@ function buildContraRows(
 
   let achatsContraUnit = 0;
   let achatsContraBasisUnit = 0;
-  const achatsContraDetails: string[] = [];
+  const achatsContraDetails: OfferDetail[] = [];
   const optionsContraRows: OfferRow[] = [];
   for (const [index, line] of (payload?.achatsContra ?? []).entries()) {
     if (!isLineActiveForQuantity(line, scenarioIndex)) continue;
@@ -557,7 +558,7 @@ function buildContraRows(
         ),
         quantite,
         lineUnit,
-        buildOptionRowDetails(copy, line),
+        buildArticleDetails(copy, line),
         true,
         lineBase * contraFactor,
         `contra-option-${index}`,
@@ -569,7 +570,7 @@ function buildContraRows(
         cleanLabel(copy.text(line?.libelle), `${copy.contraItem} ${index + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(copy, line),
+        buildArticleDetails(copy, line),
         false,
         lineBase * contraFactor,
         `contra-main-${index}`,
@@ -597,7 +598,7 @@ function buildContraRows(
 
   let forfaitsContraUnit = 0;
   let forfaitsContraBasisUnit = 0;
-  const forfaitsContraDetails: string[] = [];
+  const forfaitsContraDetails: OfferDetail[] = [];
   const optionsForfaitsRows: OfferRow[] = [];
   for (const [index, line] of (payload?.forfaitsContra ?? []).entries()) {
     const share = quantite > 0 ? (Number(line?.montantGlobal) || 0) / quantite : 0;
@@ -613,7 +614,7 @@ function buildContraRows(
         ),
         quantite,
         lineUnit,
-        buildOptionRowDetails(copy, line),
+        buildArticleDetails(copy, line),
         true,
         share * contraFactor,
         `forfait-option-${index}`,
@@ -625,7 +626,7 @@ function buildContraRows(
         cleanLabel(copy.text(line?.libelle), `${copy.fixedFee} ${index + 1}`),
         quantite,
         lineUnit,
-        buildOptionRowDetails(copy, line),
+        buildArticleDetails(copy, line),
         false,
         share * contraFactor,
         `contra-forfait-${index}`,
@@ -727,7 +728,7 @@ function buildStandRows(
           lineLabel,
           quantite,
           Number(result?.pvTotal) || 0,
-          buildOptionRowDetails(copy, line),
+          buildArticleDetails(copy, line),
           groupIsOption,
           0,
           `stands-${index}-${lineIndex}`,
@@ -746,7 +747,7 @@ function buildStandRows(
                 ? null
                 : buildLineDetail(copy, line, `${copy.line} ${lineIndex + 1}`),
             )
-            .filter((detail: string | null): detail is string => detail !== null)
+            .filter((detail: OfferDetail | null): detail is OfferDetail => detail !== null)
         : [];
 
     addRow(
@@ -1082,59 +1083,41 @@ function unitPriceFromTotal(summary: OfferScenarioSummary, total: number) {
   return summary.quantity > 0 ? total / summary.quantity : total;
 }
 
-function splitDetail(detail: string) {
-  const [label = "", ...descriptionLines] = String(detail).split(/\r?\n/);
-  return {
-    label: label.trim(),
-    description: descriptionLines.join("\n").trim(),
-  };
+function buildPlainDetailLines(details: OfferDetail[], indent = "") {
+  return details.flatMap(({ label, description }) => [
+    ...(label ? [`${indent}- ${label}`] : []),
+    ...(description
+      ? [
+          description
+            .split(/\r\n|\r|\n/)
+            .map((line) => `${indent}${label ? "  " : ""}${line}`)
+            .join("\n"),
+        ]
+      : []),
+  ]);
 }
 
-function buildPlainDetailLines(details: string[], indent = "") {
-  return details.flatMap((detail) => {
-    const { label, description } = splitDetail(detail);
-    if (!label) return [];
-    return [
-      `${indent}- ${label}`,
-      ...description
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => `${indent}  ${line}`),
-    ];
-  });
-}
-
-function buildDetailHtml(detail: string) {
-  const { label, description } = splitDetail(detail);
-  if (!label) return "";
-  const descriptionHtml = escapeHtml(description).replace(/\r?\n/g, "<br />");
+function buildDetailHtml({ label, description }: OfferDetail) {
+  const descriptionHtml = description
+    .split(/\r\n|\r|\n/)
+    .map((line) =>
+      escapeHtml(line).replace(/^[ \t]+/, (indent) =>
+        indent.replace(/\t/g, "    ").replace(/ /g, "&nbsp;"),
+      ),
+    )
+    .join("<br />");
   return `<div style="margin:2px 0;">
-    <div>&bull;&nbsp;${escapeHtml(label)}</div>
+    ${label ? `<div>&bull;&nbsp;${escapeHtml(label)}</div>` : ""}
     ${
       description
-        ? `<div style="margin:2px 0 0 12px;color:${MAIL_MUTED};line-height:1.35;">${descriptionHtml}</div>`
+        ? `<div style="margin:2px 0 0 ${label ? 12 : 0}px;color:${MAIL_MUTED};line-height:1.35;white-space:pre-wrap;overflow-wrap:break-word;">${descriptionHtml}</div>`
         : ""
     }
   </div>`;
 }
 
 function collectDetails(rowsByScenario: OfferRow[][]) {
-  const seen = new Set<string>();
-  const details: string[] = [];
-
-  for (const rows of rowsByScenario) {
-    for (const row of rows) {
-      for (const detail of row.details ?? []) {
-        const cleaned = detail.trim();
-        if (!cleaned || seen.has(cleaned)) continue;
-        seen.add(cleaned);
-        details.push(cleaned);
-      }
-    }
-  }
-
-  return details;
+  return uniqueDetails(rowsByScenario.flatMap((rows) => rows.flatMap((row) => row.details ?? [])));
 }
 
 function collectOptionRows(summaries: OfferScenarioSummary[]) {
@@ -1189,7 +1172,7 @@ function collectCombinedRows(
         });
         return;
       }
-      const details = cleanDetails([...(existing.details ?? []), ...(row.details ?? [])]);
+      const details = uniqueDetails([...(existing.details ?? []), ...(row.details ?? [])]);
       rowsByKey.set(key, {
         ...existing,
         quantity: 1,
@@ -1815,14 +1798,14 @@ function buildHtmlMultiQuantityEmail(params: {
   const hasOptions = summaries.some((summary) => summary.optionsTotalHT > 0);
   const { columnWidth, mailWidth } = getMultiQuantityMailLayout(summaries.length);
 
-  const detailHtml = (details: string[] | undefined) =>
+  const detailHtml = (details: OfferDetail[] | undefined) =>
     details?.length
       ? `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${MAIL_BORDER};color:${MAIL_MUTED};font-size:11px;line-height:1.35;">
           ${details.map(buildDetailHtml).join("")}
         </div>`
       : "";
 
-  const descriptionBlock = (title: string, details: string[]) =>
+  const descriptionBlock = (title: string, details: OfferDetail[]) =>
     summaries.length
       ? `<tr>
       <td style="padding:0 0 14px 0;">
