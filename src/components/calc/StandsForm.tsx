@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { OfferGroupCodeInput } from "@/components/calc/OfferGroupFields";
 import {
   resetIndividualMargins,
   resizeMarginColumns,
@@ -424,6 +425,12 @@ export function StandsForm({
                           </label>
                         );
                       })}
+                      <div className="ml-auto">
+                        <OfferGroupCodeInput
+                          value={l.offerGroupCode}
+                          onChange={(offerGroupCode) => updateLine(li, { offerGroupCode })}
+                        />
+                      </div>
                     </div>
                     <Textarea
                       autoResize

@@ -38,6 +38,9 @@ import { StandsForm } from "@/components/calc/StandsForm";
 import { ResultsPanel } from "@/components/calc/ResultsPanel";
 import { PrintableDossier } from "@/components/calc/PrintableDossier";
 import { OfferEmailDialog } from "@/components/calc/OfferEmailDialog";
+import { OfferGroupTitlesForm } from "@/components/calc/OfferGroupFields";
+import { SupplierPurchasesPanel } from "@/components/calc/SupplierPurchasesPanel";
+import { getOfferGroupCodes } from "@/lib/offer-groups";
 import { SageExportDialog } from "@/components/calc/SageExportDialog";
 import { CarbonEstimateForm } from "@/components/calc/CarbonEstimateForm";
 import { PrototypeOfferForm } from "@/components/calc/PrototypeOfferForm";
@@ -188,6 +191,7 @@ function contraToStandardPayload(input: ContraInput, standardDefaults: any): Sta
     ...(Array.isArray(input.achatsContra) ? input.achatsContra : []).map((line) => ({
       fournisseur: line.fournisseur ?? "",
       libelle: line.libelle ?? "",
+      offerGroupCode: line.offerGroupCode,
       isOption: line.isOption,
       descriptif: line.descriptif ?? "",
       commentaire: line.commentaire ?? "",
@@ -204,6 +208,7 @@ function contraToStandardPayload(input: ContraInput, standardDefaults: any): Sta
       return {
         fournisseur: line.fournisseur ?? "",
         libelle: line.libelle ? `Forfait - ${line.libelle}` : "Forfait",
+        offerGroupCode: line.offerGroupCode,
         isOption: line.isOption,
         descriptif: line.descriptif ?? "",
         commentaire: line.commentaire ?? "",
@@ -273,6 +278,7 @@ function standardToContraPayload(input: StandardInput, contraDefaults: any): Con
     (line) => ({
       fournisseur: line.fournisseur ?? "",
       libelle: line.libelle ?? "",
+      offerGroupCode: line.offerGroupCode,
       isOption: line.isOption,
       descriptif: line.descriptif ?? "",
       commentaire: line.commentaire ?? "",
@@ -334,6 +340,7 @@ function convertBetweenStandardAndContra(
     ...(input.offerMailImage ? { offerMailImage: input.offerMailImage } : {}),
     ...(input.offerPrototype ? { offerPrototype: input.offerPrototype } : {}),
     ...(input.offerCommonInfo ? { offerCommonInfo: input.offerCommonInfo } : {}),
+    ...(input.offerGroupTitles ? { offerGroupTitles: input.offerGroupTitles } : {}),
   };
 }
 
@@ -709,7 +716,7 @@ function DossierDetail() {
         type: "standard",
         statut: "brouillon",
         onedrive_note: dossier.onedrive_note,
-        payload: standardPayload,
+        payload: { ...standardPayload, offerGroupTitles: payload.offerGroupTitles },
         params: standardPayload.params,
         results: standardResults,
         version: nextVersion,
@@ -1019,6 +1026,11 @@ function DossierDetail() {
               value={payload.offerCommonInfo}
               onChange={(offerCommonInfo) => setPayload({ ...payload, offerCommonInfo })}
             />
+            <OfferGroupTitlesForm
+              codes={getOfferGroupCodes(dossier.type, payload)}
+              titles={payload.offerGroupTitles}
+              onChange={(offerGroupTitles) => setPayload({ ...payload, offerGroupTitles })}
+            />
             {dossier.type === "standard" && <StandardForm value={payload} onChange={setPayload} />}
             {dossier.type === "contra" && <ContraForm value={payload} onChange={setPayload} />}
             {dossier.type === "kits" && output && (
@@ -1039,6 +1051,9 @@ function DossierDetail() {
 
         <h2 className="text-lg font-semibold mb-2">Résultats</h2>
         {dossier.type !== "kits" && output && <ResultsPanel output={output as any} />}
+        {dossier.type !== "kits" && (
+          <SupplierPurchasesPanel type={dossier.type} payload={payload} />
+        )}
         {dossier.type === "kits" && (
           <Card className="p-4 text-sm text-muted-foreground">
             Voir le récapitulatif dans le formulaire ci-dessus (totaux et PV par élément calculés en

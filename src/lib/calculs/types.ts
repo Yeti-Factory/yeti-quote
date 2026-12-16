@@ -34,6 +34,7 @@ export function normalizeQuantites(input: unknown): Quantite[] {
 export type LineItem = {
   fournisseur?: string;
   libelle: string;
+  offerGroupCode?: string;
   /** Displays this line separately in the Options section of the client offer. */
   isOption?: boolean;
   /** Client-facing description shown in generated offers when filled. */
@@ -78,6 +79,7 @@ export type LineForfait = {
   margeParQuantiteConfirmed?: boolean[];
   fournisseur?: string;
   libelle: string;
+  offerGroupCode?: string;
   /** Displays this line separately in the Options section of the client offer. */
   isOption?: boolean;
   /** Client-facing description shown in generated offers when filled. */

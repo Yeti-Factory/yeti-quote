@@ -46,9 +46,17 @@ import { offerCopy, type OfferCopy, type OfferLanguage } from "@/lib/offer-langu
 import { getOfferTranslationTexts, translateOfferTexts } from "@/lib/offer-translation";
 import { isStandsOptionSection, isStandsTransportSection } from "@/lib/calculs/stands";
 import { commercialUnitPriceFor } from "@/lib/calculs/commercial-pricing";
+import {
+  collectOfferGroupTotals,
+  getOfferGroupCodes,
+  getOfferGroupTitle,
+  normalizeOfferGroupCode,
+  type OfferGroupTitles,
+} from "@/lib/offer-groups";
 
 type OfferRow = {
   rowKey?: string;
+  groupCode?: string;
   designation: string;
   quantity: number;
   unitPrice: number;
@@ -85,6 +93,8 @@ type OfferEmailDialogProps = {
   output: any;
   onImageChange?: (image: MailImage | null) => void;
 };
+
+type OfferGroupSubtotals = { html: string; plainText: string[] };
 
 type MailImage = {
   name: string;
@@ -371,10 +381,12 @@ function addRow(
   isOption = false,
   fixedFeesBasisUnit = 0,
   rowKey?: string,
+  groupCode?: string,
 ) {
   if (!Number.isFinite(unitPrice) || Math.abs(unitPrice) < 0.005) return;
   rows.push({
     rowKey,
+    groupCode: normalizeOfferGroupCode(groupCode),
     designation: cleanLabel(designation, "Prestation"),
     quantity,
     unitPrice,
@@ -419,6 +431,7 @@ function buildStandardRows(
         true,
         lineBase,
         `standard-option-${index}`,
+        line.offerGroupCode,
       );
     } else if (detailedMainRows) {
       addRow(
@@ -430,6 +443,7 @@ function buildStandardRows(
         false,
         lineBase,
         `standard-main-${index}`,
+        line.offerGroupCode,
       );
     } else {
       achatsPrincipauxUnit += lineUnit;
@@ -543,6 +557,7 @@ function buildContraRows(
         true,
         lineBase * contraFactor,
         `contra-option-${index}`,
+        line.offerGroupCode,
       );
     } else if (detailedMainRows) {
       addRow(
@@ -554,6 +569,7 @@ function buildContraRows(
         false,
         lineBase * contraFactor,
         `contra-main-${index}`,
+        line.offerGroupCode,
       );
     } else {
       achatsContraUnit += lineUnit;
@@ -597,6 +613,7 @@ function buildContraRows(
         true,
         share * contraFactor,
         `forfait-option-${index}`,
+        line.offerGroupCode,
       );
     } else if (detailedMainRows) {
       addRow(
@@ -608,6 +625,7 @@ function buildContraRows(
         false,
         share * contraFactor,
         `contra-forfait-${index}`,
+        line.offerGroupCode,
       );
     } else {
       forfaitsContraUnit += lineUnit;
@@ -675,6 +693,7 @@ function buildStandRows(
   scenario: any,
   scenarioIndex: number,
   detailedMainRows = false,
+  detailGlobalTransport = false,
 ): OfferRow[] {
   const rows: OfferRow[] = [];
   const quantite = Number(scenario.quantite) || 0;
@@ -694,7 +713,7 @@ function buildStandRows(
     const isGlobalTransport =
       section?.transportGlobal === true && isStandsTransportSection(section, sourceGroupLabel);
 
-    if (detailedMainRows && hasInputLines && !isGlobalTransport) {
+    if (detailedMainRows && hasInputLines && (!isGlobalTransport || detailGlobalTransport)) {
       for (const [lineIndex, line] of sectionLines.entries()) {
         const result = group?.lignes?.[lineIndex];
         if (result?.active === false) continue;
@@ -713,6 +732,7 @@ function buildStandRows(
           groupIsOption,
           0,
           `stands-${index}-${lineIndex}`,
+          line.offerGroupCode,
         );
       }
       continue;
@@ -757,9 +777,18 @@ function buildOfferRows(
   scenarioIndex: number,
   primaryDesignation?: string,
   detailedMainRows = false,
+  detailGlobalTransport = false,
 ) {
   if (type === "stands")
-    return buildStandRows(copy, payload, output, scenario, scenarioIndex, detailedMainRows);
+    return buildStandRows(
+      copy,
+      payload,
+      output,
+      scenario,
+      scenarioIndex,
+      detailedMainRows,
+      detailGlobalTransport,
+    );
 
   const buildRows =
     type === "standard" ? buildStandardRows : type === "contra" ? buildContraRows : null;
@@ -815,6 +844,61 @@ function rowTotal(row: OfferRow) {
 
 function rowsTotal(rows: OfferRow[]) {
   return roundCurrency(rows.reduce((sum, row) => sum + rowTotal(row), 0));
+}
+
+function buildGroupSubtotals(
+  copy: OfferCopy,
+  titles: OfferGroupTitles | undefined,
+  columns: { label?: string; rows: OfferRow[] }[],
+): OfferGroupSubtotals {
+  const { main, options } = collectOfferGroupTotals(
+    columns.map(({ rows }) =>
+      rows.map((row) => ({
+        code: row.groupCode ?? "",
+        cents: Math.round(rowTotal(row) * 100),
+        isOption: row.isOption,
+      })),
+    ),
+  );
+  const labels = columns.map(({ label }) => label ?? copy.netTotal);
+  const money = (cents: number | null) => (cents === null ? "—" : copy.money(cents / 100));
+  const plainText: string[] = [];
+  const tables: string[] = [];
+
+  for (const [heading, groups] of [
+    [copy.groupSubtotals, main],
+    [copy.optionGroupSubtotals, options],
+  ] as const) {
+    if (!groups.size) continue;
+
+    plainText.push(heading);
+    const body = [...groups].map(([code, amounts]) => {
+      const title = copy.text(getOfferGroupTitle(titles, code)) || code;
+      const prices =
+        columns.length === 1
+          ? money(amounts[0])
+          : amounts.map((amount, index) => `${labels[index]} ${money(amount)}`).join(" · ");
+      plainText.push(`- ${title} — ${prices}`);
+
+      return `<tr>
+        <td style="padding:7px 8px;border-top:1px solid ${MAIL_BORDER};">${escapeHtml(title)}</td>
+        ${amounts.map((amount) => `<td style="padding:7px 8px;border-top:1px solid ${MAIL_BORDER};text-align:right;white-space:nowrap;font-weight:700;">${escapeHtml(money(amount))}</td>`).join("")}
+      </tr>`;
+    });
+    tables.push(`<tr>
+      <td style="padding:0 0 14px;">
+        <p style="margin:0 0 6px;color:${YETI_ORANGE};font-weight:700;">${heading}</p>
+        <table cellpadding="0" cellspacing="0" style="width:100%;border:1px solid ${MAIL_BORDER};border-collapse:collapse;font-family:${FONT};font-size:12px;">
+          <tr style="background:${MAIL_SOFT};">
+            <th style="padding:6px 8px;text-align:left;">${copy.group}</th>
+            ${labels.map((label) => `<th style="padding:6px 8px;text-align:right;white-space:nowrap;">${escapeHtml(label)}</th>`).join("")}
+          </tr>
+          ${body.join("")}
+        </table>
+      </td>
+    </tr>`);
+  }
+  return { html: tables.join(""), plainText };
 }
 
 function rowsRawTotal(rows: OfferRow[]) {
@@ -1119,6 +1203,7 @@ function findMainForScenario(summary: OfferScenarioSummary, mainRow: OfferRow) {
 
 function buildPlainTextEmail(params: {
   copy: OfferCopy;
+  groupSubtotals?: OfferGroupSubtotals;
   prototype: OfferPrototype | null;
   subject: string;
   clientName: string;
@@ -1191,6 +1276,7 @@ function buildPlainTextEmail(params: {
       ? `${copy.optionsSubtotal} : ${copy.money(optionsTotalHT)}`
       : "",
     "",
+    ...(params.groupSubtotals?.plainText ?? []),
     showGlobalTotals
       ? hasOptions
         ? `${copy.grandTotal} : ${copy.money(totalHT)}`
@@ -1218,6 +1304,7 @@ function buildPlainTextEmail(params: {
 
 function buildHtmlEmail(params: {
   copy: OfferCopy;
+  groupSubtotals?: OfferGroupSubtotals;
   prototype: OfferPrototype | null;
   clientName: string;
   contactName: string;
@@ -1402,6 +1489,7 @@ function buildHtmlEmail(params: {
     ${buildGlobalTransportHtmlRow(copy, globalTransportHT)}
     ${buildGlobalToolingHtmlRow(copy, globalToolingHT)}
     ${offerTable(copy.options, optionRows)}
+    ${params.groupSubtotals?.html ?? ""}
     ${showGlobalTotals ? globalTotalsTable : ""}
     ${buildPrototypeHtmlRow(copy, prototype)}
     <tr>
@@ -1530,6 +1618,7 @@ function buildPlainGlobalTotalRows(
 
 function buildPlainTextMultiQuantityEmail(params: {
   copy: OfferCopy;
+  groupSubtotals?: OfferGroupSubtotals;
   prototype: OfferPrototype | null;
   clientName: string;
   contactName: string;
@@ -1617,6 +1706,7 @@ function buildPlainTextMultiQuantityEmail(params: {
       ];
     }),
     "",
+    ...(params.groupSubtotals?.plainText ?? []),
     ...(!showDetailedLines
       ? buildPlainPricingRows(
           copy,
@@ -1656,6 +1746,7 @@ function getMultiQuantityMailLayout(quantityCount: number) {
 
 function buildHtmlMultiQuantityEmail(params: {
   copy: OfferCopy;
+  groupSubtotals?: OfferGroupSubtotals;
   prototype: OfferPrototype | null;
   clientName: string;
   contactName: string;
@@ -1927,6 +2018,7 @@ function buildHtmlMultiQuantityEmail(params: {
     ${buildGlobalTransportHtmlRow(copy, globalTransportHT)}
     ${toolingPresentation === "global" ? buildGlobalToolingHtmlRow(copy, globalToolingHT) : ""}
     ${hasOptions ? optionPriceTable() : ""}
+    ${params.groupSubtotals?.html ?? ""}
     ${showDetailedLines ? "" : pricingTable}
     ${showDetailedLines && showGlobalTotals ? globalTotalsOnlyTable : ""}
     ${buildPrototypeHtmlRow(copy, prototype)}
@@ -2093,6 +2185,7 @@ export function OfferEmailDialog({
   const [isPreparingImage, setIsPreparingImage] = useState(false);
   const [showGlobalTotals, setShowGlobalTotals] = useState(true);
   const [showLineSubtotals, setShowLineSubtotals] = useState(true);
+  const [groupByCode, setGroupByCode] = useState(false);
   const [toolingPresentation, setToolingPresentation] =
     useState<ToolingPresentation>("distributed");
   const selectedIndex = Math.min(Number(scenarioIndex) || 0, Math.max(0, scenarioItems.length - 1));
@@ -2104,12 +2197,24 @@ export function OfferEmailDialog({
 
   const sourceQuoteReference = cleanLabel(meta.objet, dossier?.objet || "");
   const sourceProjectName = cleanLabel(meta.reference, "");
+  const groupCodes = getOfferGroupCodes(dossier?.type, payload);
+  const untitledCodes = groupCodes.filter(
+    (code) => !getOfferGroupTitle(payload.offerGroupTitles, code),
+  );
+  const canGroupByCode = groupCodes.length > 0 && untitledCodes.length === 0;
+  const showGroupSubtotals = groupByCode && canGroupByCode;
   const texts = useMemo(
     () =>
       language === "en"
-        ? getOfferTranslationTexts(dossier?.type, payload, sourceQuoteReference, sourceProjectName)
+        ? getOfferTranslationTexts(
+            dossier?.type,
+            payload,
+            sourceQuoteReference,
+            sourceProjectName,
+            showGroupSubtotals,
+          )
         : [],
-    [dossier?.type, language, payload, sourceQuoteReference, sourceProjectName],
+    [dossier?.type, language, payload, sourceQuoteReference, sourceProjectName, showGroupSubtotals],
   );
   const translation = useQuery({
     queryKey: ["offer-translation-en", dossier?.id, texts],
@@ -2179,17 +2284,13 @@ export function OfferEmailDialog({
 
     if (dossier?.type !== "stands") {
       const detailedMainRows = showLineSubtotals;
-      const summaries = scenarioItems.map((item) =>
-        buildScenarioSummary(
-          copy,
-          dossier?.type,
-          payload,
-          output,
-          item,
-          copy.base,
-          detailedMainRows,
-        ),
-      );
+      const buildSummaries = (detailed: boolean) =>
+        scenarioItems.map((item) =>
+          buildScenarioSummary(copy, dossier?.type, payload, output, item, copy.base, detailed),
+        );
+      const summaries = buildSummaries(detailedMainRows);
+      const groupedSummaries =
+        showGroupSubtotals && !detailedMainRows ? buildSummaries(true) : summaries;
       const transportPackaging = normalizeTransportPackaging(
         payload?.transportPackaging,
         scenarioItems.length,
@@ -2226,6 +2327,23 @@ export function OfferEmailDialog({
           "option",
           takeGlobalRowOnce,
         );
+        const groupSubtotals = showGroupSubtotals
+          ? buildGroupSubtotals(copy, payload.offerGroupTitles, [
+              {
+                rows:
+                  groupedSummaries === summaries
+                    ? [...mainRows, ...optionRows]
+                    : [
+                        ...collectCombinedRows(
+                          groupedSummaries.map((summary) => summary.mainRows),
+                          "main",
+                          takeGlobalRowOnce,
+                        ),
+                        ...optionRows,
+                      ],
+              },
+            ])
+          : undefined;
         const mainTotalHT = rowsTotal(mainRows) + globalTransportHT + globalToolingHT;
         const optionsTotalHT = rowsTotal(optionRows);
         const totalHT = mainTotalHT + optionsTotalHT;
@@ -2238,6 +2356,7 @@ export function OfferEmailDialog({
         const totalQuantity = mainRows.reduce((sum, row) => sum + row.quantity, 0);
         const plainText = buildPlainTextEmail({
           copy,
+          groupSubtotals,
           prototype,
           subject,
           clientName,
@@ -2264,6 +2383,7 @@ export function OfferEmailDialog({
         });
         const html = buildHtmlEmail({
           copy,
+          groupSubtotals,
           prototype,
           clientName,
           contactName,
@@ -2297,8 +2417,19 @@ export function OfferEmailDialog({
           previewWidth: 760,
         };
       }
+      const groupSubtotals = showGroupSubtotals
+        ? buildGroupSubtotals(
+            copy,
+            payload.offerGroupTitles,
+            groupedSummaries.map((summary) => ({
+              label: groupedSummaries.length > 1 ? summary.label : undefined,
+              rows: [...summary.mainRows, ...summary.optionRows],
+            })),
+          )
+        : undefined;
       const plainText = buildPlainTextMultiQuantityEmail({
         copy,
+        groupSubtotals,
         prototype,
         clientName,
         contactName,
@@ -2316,6 +2447,7 @@ export function OfferEmailDialog({
       });
       const html = buildHtmlMultiQuantityEmail({
         copy,
+        groupSubtotals,
         prototype,
         clientName,
         contactName,
@@ -2358,6 +2490,26 @@ export function OfferEmailDialog({
       detailedMainRows,
     );
     const rows = reconcileRows(rawRows, scenario);
+    const groupSubtotals = showGroupSubtotals
+      ? buildGroupSubtotals(copy, payload.offerGroupTitles, [
+          {
+            rows: reconcileRows(
+              buildOfferRows(
+                copy,
+                dossier.type,
+                payload,
+                output,
+                scenario,
+                selectedItem.index,
+                copy.base,
+                true,
+                true,
+              ),
+              scenario,
+            ),
+          },
+        ])
+      : undefined;
     const mainRows = rows.filter((row) => !row.isOption);
     const optionRows = rows.filter((row) => row.isOption);
     const mainTotalHT = rowsTotal(mainRows);
@@ -2367,6 +2519,7 @@ export function OfferEmailDialog({
     const totalTTC = totalHT + vat;
     const plainText = buildPlainTextEmail({
       copy,
+      groupSubtotals,
       prototype,
       subject,
       clientName,
@@ -2388,6 +2541,7 @@ export function OfferEmailDialog({
     });
     const html = buildHtmlEmail({
       copy,
+      groupSubtotals,
       prototype,
       clientName,
       contactName,
@@ -2429,6 +2583,7 @@ export function OfferEmailDialog({
     scenario,
     scenarioItems,
     selectedItem,
+    showGroupSubtotals,
     showGlobalTotals,
     showLineSubtotals,
     sourceProjectName,
@@ -2728,6 +2883,27 @@ export function OfferEmailDialog({
             </div>
 
             <div className="flex flex-col gap-2">
+              <div className="space-y-1 rounded-md border bg-muted/20 p-3">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="offer-group-by-code"
+                    checked={showGroupSubtotals}
+                    disabled={!canGroupByCode}
+                    onCheckedChange={(checked) => setGroupByCode(checked === true)}
+                  />
+                  <Label htmlFor="offer-group-by-code">Grouper par code</Label>
+                </div>
+                {!groupCodes.length && (
+                  <p className="text-xs text-muted-foreground">
+                    Renseignez un code de groupe sur les articles à regrouper.
+                  </p>
+                )}
+                {untitledCodes.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Renseignez le titre de chaque code dans le dossier ({untitledCodes.join(", ")}).
+                  </p>
+                )}
+              </div>
               <Button onClick={copyBody} disabled={!offer}>
                 <Clipboard className="w-4 h-4 mr-1.5" />
                 Copier le corps du mail

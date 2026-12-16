@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { OfferGroupCodeInput } from "@/components/calc/OfferGroupFields";
 import {
   Select,
   SelectContent,
@@ -385,7 +386,7 @@ export function LinesTable({
               >
                 <Trash2 className="w-4 h-4 text-muted-foreground" />
               </Button>
-              <div className="col-span-full flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
+              <div className="col-span-full flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
                 <Checkbox
                   checked={isOptionLine(l)}
                   aria-label="Afficher cette ligne dans les options de l'offre"
@@ -396,6 +397,12 @@ export function LinesTable({
                   <div className="text-[11px] text-muted-foreground">
                     Affichée en détail après l'offre principale.
                   </div>
+                </div>
+                <div className="ml-auto">
+                  <OfferGroupCodeInput
+                    value={l.offerGroupCode}
+                    onChange={(code) => update(i, "offerGroupCode", code)}
+                  />
                 </div>
               </div>
               <Textarea
@@ -706,7 +713,7 @@ export function LinesGridTable({
                     ))}
                   </div>
                   <div
-                    className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2"
+                    className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2"
                     style={{ gridColumn: "1 / -1" }}
                   >
                     <Checkbox
@@ -719,6 +726,12 @@ export function LinesGridTable({
                       <div className="text-[11px] text-muted-foreground">
                         Affichée en détail après l'offre principale.
                       </div>
+                    </div>
+                    <div className="ml-auto">
+                      <OfferGroupCodeInput
+                        value={l.offerGroupCode}
+                        onChange={(offerGroupCode) => update(i, { offerGroupCode })}
+                      />
                     </div>
                   </div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
