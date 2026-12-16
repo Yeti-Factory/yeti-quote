@@ -1,4 +1,6 @@
-type QuoteLineText = { libelle?: unknown; descriptif?: unknown };
+import { getOfferGroupCodes, getOfferGroupTitle, type OfferGroupTitles } from "./offer-groups";
+
+type QuoteLineText = { libelle?: unknown; descriptif?: unknown; offerGroupCode?: string };
 
 /** Collect only customer-facing free text. Prices, client identity and internal notes stay local. */
 export function getOfferTranslationTexts(
@@ -10,9 +12,11 @@ export function getOfferTranslationTexts(
     sections?: (QuoteLineText & { lignes?: QuoteLineText[] })[];
     offerCommonInfo?: { title?: unknown; text?: unknown };
     offerPrototype?: { enabled?: boolean; description?: unknown; comment?: unknown };
+    offerGroupTitles?: OfferGroupTitles;
   },
   quoteReference: string,
   projectName: string,
+  includeGroupTitles = false,
 ) {
   const texts = new Set<string>();
   const add = (value: unknown) => {
@@ -40,6 +44,11 @@ export function getOfferTranslationTexts(
       add(section.libelle);
       section.lignes?.forEach(addLine);
     });
+  }
+  if (includeGroupTitles) {
+    getOfferGroupCodes(type, payload).forEach((code) =>
+      add(getOfferGroupTitle(payload.offerGroupTitles, code)),
+    );
   }
   return Array.from(texts);
 }
