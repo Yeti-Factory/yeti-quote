@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DuplicateLineButton } from "@/components/calc/DuplicateLineButton";
 import { OfferGroupCodeInput } from "@/components/calc/OfferGroupFields";
 import {
   Select,
@@ -314,8 +315,8 @@ export function LinesTable({
           </Button>
         </div>
       </div>
-      <div className="border-2 rounded-md overflow-hidden calc-table">
-        <div className="grid grid-cols-[minmax(240px,1fr)_160px_140px_120px_36px] gap-2 px-3 py-2 border-b-2 bg-muted text-primary text-[11px] uppercase font-bold tracking-wider">
+      <div className="border-2 rounded-md overflow-x-auto calc-table">
+        <div className="grid min-w-[780px] grid-cols-[minmax(240px,1fr)_160px_140px_120px_64px] gap-2 px-3 py-2 border-b-2 bg-muted text-primary text-[11px] uppercase font-bold tracking-wider">
           <div>Libellé</div>
           <div>Fournisseur</div>
           <div className="text-right">
@@ -328,7 +329,7 @@ export function LinesTable({
           {editableLines.map((l: any, i) => (
             <div
               key={i}
-              className="calc-row grid grid-cols-[minmax(240px,1fr)_160px_140px_120px_36px] gap-2 px-3 py-2 items-center border-b-2 last:border-b-0"
+              className="calc-row grid min-w-[780px] grid-cols-[minmax(240px,1fr)_160px_140px_120px_64px] gap-2 px-3 py-2 items-center border-b-2 last:border-b-0"
             >
               <Input
                 value={l.libelle}
@@ -377,15 +378,20 @@ export function LinesTable({
                 />
               )}
 
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={`Supprimer la ligne ${i + 1}`}
-                disabled={!lines.length}
-                onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
-              >
-                <Trash2 className="w-4 h-4 text-muted-foreground" />
-              </Button>
+              <div className="flex justify-end">
+                <DuplicateLineButton lines={lines} index={i} onChange={onChange} />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8"
+                  aria-label={`Supprimer la ligne ${i + 1}`}
+                  disabled={!lines.length}
+                  onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
+                >
+                  <Trash2 className="w-4 h-4 text-muted-foreground" />
+                </Button>
+              </div>
               <div className="col-span-full flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
                 <Checkbox
                   checked={isOptionLine(l)}
@@ -579,7 +585,7 @@ export function LinesGridTable({
   }
 
   // Column widths
-  const tmpl = `minmax(260px,1fr) 160px ${Array.from({ length: qCount }, () => "110px").join(" ")} 110px 36px`;
+  const tmpl = `minmax(260px,1fr) 160px ${Array.from({ length: qCount }, () => "110px").join(" ")} 110px 64px`;
 
   return (
     <div>
@@ -601,7 +607,7 @@ export function LinesGridTable({
       )}
       <div className="border-2 rounded-md overflow-hidden calc-table">
         <div className="overflow-x-auto">
-          <div style={{ minWidth: `calc(${420 + qCount * 110 + 110 + 36}px)` }}>
+          <div style={{ minWidth: 420 + qCount * 110 + 110 + 64 + (qCount + 3) * 8 + 24 }}>
             <div
               className="grid gap-2 px-3 py-2 border-b-2 bg-muted text-primary text-[11px] uppercase font-bold tracking-wider"
               style={{ gridTemplateColumns: tmpl }}
@@ -679,15 +685,20 @@ export function LinesGridTable({
                     />
                   )}
 
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Supprimer la ligne ${i + 1}`}
-                    disabled={!lines.length}
-                    onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
-                  >
-                    <Trash2 className="w-4 h-4 text-muted-foreground" />
-                  </Button>
+                  <div className="flex justify-end">
+                    <DuplicateLineButton lines={lines} index={i} onChange={onChange} />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      aria-label={`Supprimer la ligne ${i + 1}`}
+                      disabled={!lines.length}
+                      onClick={() => onChange(lines.filter((_, idx) => idx !== i))}
+                    >
+                      <Trash2 className="w-4 h-4 text-muted-foreground" />
+                    </Button>
+                  </div>
                   <div
                     className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
                     style={{ gridColumn: "1 / -1" }}
