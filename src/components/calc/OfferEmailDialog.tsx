@@ -92,6 +92,7 @@ type OfferEmailDialogProps = {
   payload: any;
   output: any;
   onImageChange?: (image: MailImage | null) => void;
+  onCodeLabelChange: (label: string) => void;
 };
 
 type OfferGroupSubtotals = { html: string; plainText: string[] };
@@ -849,6 +850,7 @@ function rowsTotal(rows: OfferRow[]) {
 function buildGroupSubtotals(
   copy: OfferCopy,
   titles: OfferGroupTitles | undefined,
+  codeLabel: string,
   columns: { label?: string; rows: OfferRow[] }[],
 ): OfferGroupSubtotals {
   const { main, options } = collectOfferGroupTotals(
@@ -866,8 +868,8 @@ function buildGroupSubtotals(
   const tables: string[] = [];
 
   for (const [heading, groups] of [
-    [copy.groupSubtotals, main],
-    [copy.optionGroupSubtotals, options],
+    [codeLabel ? `${copy.netSubtotals} — ${codeLabel}` : copy.codeSubtotals, main],
+    [codeLabel ? `${copy.optionsSubtotal} — ${codeLabel}` : copy.optionCodeSubtotals, options],
   ] as const) {
     if (!groups.size) continue;
 
@@ -887,10 +889,10 @@ function buildGroupSubtotals(
     });
     tables.push(`<tr>
       <td style="padding:0 0 14px;">
-        <p style="margin:0 0 6px;color:${YETI_ORANGE};font-weight:700;">${heading}</p>
+        <p style="margin:0 0 6px;color:${YETI_ORANGE};font-weight:700;">${escapeHtml(heading)}</p>
         <table cellpadding="0" cellspacing="0" style="width:100%;border:1px solid ${MAIL_BORDER};border-collapse:collapse;font-family:${FONT};font-size:12px;">
           <tr style="background:${MAIL_SOFT};">
-            <th style="padding:6px 8px;text-align:left;">${copy.group}</th>
+            <th style="padding:6px 8px;text-align:left;">${escapeHtml(codeLabel || copy.codeTitle)}</th>
             ${labels.map((label) => `<th style="padding:6px 8px;text-align:right;white-space:nowrap;">${escapeHtml(label)}</th>`).join("")}
           </tr>
           ${body.join("")}
@@ -2178,6 +2180,7 @@ export function OfferEmailDialog({
   payload,
   output,
   onImageChange,
+  onCodeLabelChange,
 }: OfferEmailDialogProps) {
   const scenarioItems: ScenarioItem[] = (output?.scenarios ?? [])
     .map((scenario: any, index: number) => ({ scenario, index }))
@@ -2214,6 +2217,7 @@ export function OfferEmailDialog({
 
   const sourceQuoteReference = cleanLabel(meta.objet, dossier?.objet || "");
   const sourceProjectName = cleanLabel(meta.reference, "");
+  const sourceCodeLabel = cleanLabel(payload?.offerCodeLabel, "");
   const groupCodes = getOfferGroupCodes(dossier?.type, payload);
   const untitledCodes = groupCodes.filter(
     (code) => !getOfferGroupTitle(payload.offerGroupTitles, code),
@@ -2285,6 +2289,7 @@ export function OfferEmailDialog({
     const clientEmail = cleanLabel(dossier?.email || dossier?.clients?.email, "");
     const reference = copy.text(sourceProjectName);
     const objet = copy.text(sourceQuoteReference) || copy.quote;
+    const codeLabel = copy.text(sourceCodeLabel);
     const subject = `${copy.quote} - ${clientName || copy.client} - ${objet}`;
     const carbon = calculateCarbonEstimate(payload?.carbonEstimate);
     const sourcePrototype = normalizeOfferPrototype(payload?.offerPrototype);
@@ -2345,7 +2350,7 @@ export function OfferEmailDialog({
           takeGlobalRowOnce,
         );
         const groupSubtotals = showGroupSubtotals
-          ? buildGroupSubtotals(copy, payload.offerGroupTitles, [
+          ? buildGroupSubtotals(copy, payload.offerGroupTitles, codeLabel, [
               {
                 rows:
                   groupedSummaries === summaries
@@ -2438,6 +2443,7 @@ export function OfferEmailDialog({
         ? buildGroupSubtotals(
             copy,
             payload.offerGroupTitles,
+            codeLabel,
             groupedSummaries.map((summary) => ({
               label: groupedSummaries.length > 1 ? summary.label : undefined,
               rows: [...summary.mainRows, ...summary.optionRows],
@@ -2508,7 +2514,7 @@ export function OfferEmailDialog({
     );
     const rows = reconcileRows(rawRows, scenario);
     const groupSubtotals = showGroupSubtotals
-      ? buildGroupSubtotals(copy, payload.offerGroupTitles, [
+      ? buildGroupSubtotals(copy, payload.offerGroupTitles, codeLabel, [
           {
             rows: reconcileRows(
               buildOfferRows(
@@ -2603,6 +2609,7 @@ export function OfferEmailDialog({
     showGroupSubtotals,
     showGlobalTotals,
     showLineSubtotals,
+    sourceCodeLabel,
     sourceProjectName,
     sourceQuoteReference,
     toolingPresentation,
@@ -2914,13 +2921,35 @@ export function OfferEmailDialog({
                 </div>
                 {!groupCodes.length && (
                   <p className="text-xs text-muted-foreground">
-                    Renseignez un code de groupe sur les articles à regrouper.
+                    Renseignez un code sur les articles à regrouper.
                   </p>
                 )}
                 {untitledCodes.length > 0 && (
                   <p className="text-xs text-muted-foreground">
                     Renseignez le titre de chaque code dans le dossier ({untitledCodes.join(", ")}).
                   </p>
+                )}
+                {showGroupSubtotals && (
+                  <div className="space-y-1 pt-2">
+                    <Label htmlFor="offer-code-label">Libellé à la place de « code »</Label>
+                    <Input
+                      key={sourceCodeLabel}
+                      id="offer-code-label"
+                      defaultValue={sourceCodeLabel}
+                      maxLength={100}
+                      placeholder="Ex. Exposant, Lot, Société"
+                      onBlur={(event) => {
+                        const label = event.currentTarget.value.trim();
+                        if (label !== sourceCodeLabel) onCodeLabelChange(label);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
+                  </div>
                 )}
               </div>
               <Button onClick={copyBody} disabled={!offer}>
