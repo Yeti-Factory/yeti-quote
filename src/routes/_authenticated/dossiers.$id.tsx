@@ -341,6 +341,7 @@ function convertBetweenStandardAndContra(
     ...(input.offerPrototype ? { offerPrototype: input.offerPrototype } : {}),
     ...(input.offerCommonInfo ? { offerCommonInfo: input.offerCommonInfo } : {}),
     ...(input.offerGroupTitles ? { offerGroupTitles: input.offerGroupTitles } : {}),
+    ...(input.offerCodeLabel ? { offerCodeLabel: input.offerCodeLabel } : {}),
   };
 }
 
@@ -716,7 +717,11 @@ function DossierDetail() {
         type: "standard",
         statut: "brouillon",
         onedrive_note: dossier.onedrive_note,
-        payload: { ...standardPayload, offerGroupTitles: payload.offerGroupTitles },
+        payload: {
+          ...standardPayload,
+          offerGroupTitles: payload.offerGroupTitles,
+          offerCodeLabel: payload.offerCodeLabel,
+        },
         params: standardPayload.params,
         results: standardResults,
         version: nextVersion,
@@ -816,6 +821,9 @@ function DossierDetail() {
                       output={output}
                       onImageChange={(image) =>
                         setPayload((current: any) => ({ ...current, offerMailImage: image }))
+                      }
+                      onCodeLabelChange={(offerCodeLabel) =>
+                        setPayload((current: any) => ({ ...current, offerCodeLabel }))
                       }
                     />
                   )}

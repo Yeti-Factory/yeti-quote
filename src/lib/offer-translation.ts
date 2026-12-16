@@ -13,6 +13,7 @@ export function getOfferTranslationTexts(
     offerCommonInfo?: { title?: unknown; text?: unknown };
     offerPrototype?: { enabled?: boolean; description?: unknown; comment?: unknown };
     offerGroupTitles?: OfferGroupTitles;
+    offerCodeLabel?: string;
   },
   quoteReference: string,
   projectName: string,
@@ -46,6 +47,7 @@ export function getOfferTranslationTexts(
     });
   }
   if (includeGroupTitles) {
+    add(payload.offerCodeLabel);
     getOfferGroupCodes(type, payload).forEach((code) =>
       add(getOfferGroupTitle(payload.offerGroupTitles, code)),
     );
