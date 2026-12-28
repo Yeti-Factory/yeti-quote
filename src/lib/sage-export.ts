@@ -36,7 +36,6 @@ export type SageExportRow = {
   numeroLigne: number;
   codeArticle: string;
   designation: string;
-  description: string;
   quantite: number;
   prixUnitaireHT: number;
   tauxTVA: number;
@@ -49,7 +48,6 @@ export type SageExportOptions = {
   sageClientCode?: string;
   defaultArticleCode?: string;
   depotCode?: string;
-  includeDescriptions?: boolean;
   selectedLineNumbers?: number[];
   selectedRows?: SageExportRow[];
   lineMode?: SageLineMode;
@@ -140,58 +138,18 @@ function rowUnitFromTotal(total: number, quantity: number) {
   return quantity > 0 ? total / quantity : total;
 }
 
-function hasTransport(payload: any, scenario: any) {
-  return (
-    payload?.transportPackaging?.transportInclus === true ||
-    Math.abs(Number(scenario?.transportPackagingGlobal) || 0) > 0.005 ||
-    Math.abs(Number(scenario?.transportPackagingUnit) || 0) > 0.005 ||
-    Math.abs(Number(scenario?.transportLignesGlobal) || 0) > 0.005 ||
-    Math.abs(Number(scenario?.transportLignesUnit) || 0) > 0.005
-  );
-}
-
-function hasOutillage(payload: any, scenario: any) {
-  return (
-    Math.abs(Number(payload?.outillage?.montantGlobal) || 0) > 0.005 ||
-    Math.abs(Number(scenario?.outillageGlobal) || 0) > 0.005 ||
-    Math.abs(Number(scenario?.outillageUnit) || 0) > 0.005
-  );
-}
-
-function commercialConditions(payload: any, scenario: any) {
-  const tp = normalizeTransportPackaging(payload?.transportPackaging, 1);
-  if (tp.mode === "depart_ateliers") {
-    const dept = cleanText(tp.departementDepart);
-    return [dept ? `Prix depart nos ateliers (${dept})` : "Prix depart nos ateliers"];
-  }
-  const hasSeparateTransportLine =
-    tp.mode === "global" &&
-    (Math.abs(Number(scenario?.transportPackagingGlobal) || 0) > 0.005 ||
-      Math.abs(Number(scenario?.transportPackagingUnit) || 0) > 0.005);
-  const transportCondition = hasSeparateTransportLine
-    ? ""
-    : hasTransport(payload, scenario)
-      ? "Transport inclus"
-      : "EXW depart nos ateliers";
-  return [transportCondition, hasOutillage(payload, scenario) ? "Outillage inclus" : ""].filter(
-    Boolean,
-  );
-}
-
 function commonRowBase(params: {
   dossier: any;
   meta: { reference: string; objet: string };
   lineNumber: number;
   codeArticle: string;
   designation: string;
-  description: string;
   quantity: number;
   unitPrice: number;
   option?: boolean;
   standSection?: SageStandSection;
 }): SageExportRow {
-  const { dossier, meta, lineNumber, codeArticle, designation, description, quantity, unitPrice } =
-    params;
+  const { dossier, meta, lineNumber, codeArticle, designation, quantity, unitPrice } = params;
   const client = dossier?.clients ?? {};
   const reference = cleanText(meta.reference || dossier?.reference);
   return {
@@ -206,7 +164,6 @@ function commonRowBase(params: {
     numeroLigne: lineNumber,
     codeArticle,
     designation: cleanText(designation),
-    description: cleanText(description),
     quantite: Number(quantity) || 0,
     prixUnitaireHT: Number(unitPrice) || 0,
     tauxTVA: 20,
@@ -318,7 +275,6 @@ function buildStandardRows(params: {
       meta,
       codeArticle: isOption ? "YQ-OPTION" : "YQ-PRESTATION",
       designation: cleanText(line?.libelle || `${isOption ? "Option" : "Prestation"} ${index + 1}`),
-      description: cleanText(line?.descriptif),
       quantity,
       unitPrice: commercialUnitPrice(unit, lineBase),
       option: isOption,
@@ -332,7 +288,6 @@ function buildStandardRows(params: {
     meta,
     codeArticle: "YQ-TRANSPORT",
     designation: "Transport",
-    description: "",
     quantity,
     unitPrice: commercialUnitPrice(tpUnit * (1 + tpMarge / 100), tpUnit),
   });
@@ -344,7 +299,6 @@ function buildStandardRows(params: {
     meta,
     codeArticle: "YQ-OUTILLAGE",
     designation: "Outillage",
-    description: "",
     quantity,
     unitPrice: commercialUnitPrice(outillageUnit * (1 + outillageMarge / 100), outillageUnit),
   });
@@ -356,7 +310,6 @@ function buildStandardRows(params: {
     meta,
     codeArticle: "YQ-SOURCING",
     designation: "Commission sourcing",
-    description: "",
     quantity,
     unitPrice: commercialUnitPrice(sourcingUnit * (1 + sourcingMarge / 100), sourcingUnit),
   });
@@ -369,19 +322,10 @@ function buildStandardRows(params: {
     lineNumber: 1,
     codeArticle: "YQ-PRESTATION",
     designation: cleanText(meta.objet || dossier?.objet || "Prestation"),
-    description: "",
     quantity,
     unitPrice: rowUnitFromTotal(mainTotal, quantity),
   });
 
-  if (mainRows[0]) {
-    mainRows[0] = {
-      ...mainRows[0],
-      description: [mainRows[0].description, ...commercialConditions(payload, scenario)]
-        .filter(Boolean)
-        .join(" | "),
-    };
-  }
   return renumberRows([...mainRows, ...optionRows]);
 }
 
@@ -427,7 +371,6 @@ function buildContraRows(params: {
       designation: cleanText(
         line?.libelle || `${isOption ? "Option" : "Prestation Contra"} ${index + 1}`,
       ),
-      description: cleanText(line?.descriptif),
       quantity,
       unitPrice: commercialUnitPrice(unit, lineBase * contraFactor),
       option: isOption,
@@ -445,7 +388,6 @@ function buildContraRows(params: {
       designation: cleanText(
         line?.libelle || `${isOption ? "Option forfaitaire" : "Forfait Contra"} ${index + 1}`,
       ),
-      description: cleanText(line?.descriptif),
       quantity,
       unitPrice: commercialUnitPrice(unit, share * contraFactor),
       option: isOption,
@@ -459,7 +401,6 @@ function buildContraRows(params: {
     meta,
     codeArticle: "YQ-TRANSPORT",
     designation: "Transport",
-    description: "",
     quantity,
     unitPrice: commercialUnitPrice(
       pvFromContraSharedRaw(tpUnit, coefContra, tpMarge),
@@ -474,7 +415,6 @@ function buildContraRows(params: {
     meta,
     codeArticle: "YQ-OUTILLAGE",
     designation: "Outillage",
-    description: "",
     quantity,
     unitPrice: commercialUnitPrice(
       pvFromContraSharedRaw(outillageUnit, coefContra, outillageMarge),
@@ -487,7 +427,6 @@ function buildContraRows(params: {
     meta,
     codeArticle: "YQ-SOURCING",
     designation: "Commission sourcing",
-    description: "",
     quantity,
     unitPrice: commercialUnitPrice(sourcingUnit, sourcingUnit),
   });
@@ -500,18 +439,9 @@ function buildContraRows(params: {
     lineNumber: 1,
     codeArticle: "YQ-PRESTATION",
     designation: cleanText(meta.objet || dossier?.objet || "Prestation"),
-    description: "",
     quantity,
     unitPrice: rowUnitFromTotal(mainTotal, quantity),
   });
-  if (mainRows[0]) {
-    mainRows[0] = {
-      ...mainRows[0],
-      description: [mainRows[0].description, ...commercialConditions(payload, scenario)]
-        .filter(Boolean)
-        .join(" | "),
-    };
-  }
   return renumberRows([...mainRows, ...optionRows]);
 }
 
@@ -548,7 +478,6 @@ function buildStandRows(params: {
         meta,
         codeArticle: isOption ? "YQ-OPTION" : "YQ-TRANSPORT",
         designation: "Transport",
-        description: "",
         quantity,
         unitPrice: Number(group?.pvTotal) || 0,
         option: isOption,
@@ -566,7 +495,6 @@ function buildStandRows(params: {
           meta,
           codeArticle: isOption ? "YQ-OPTION" : "YQ-STAND",
           designation: cleanText(line?.libelle) || `Ligne ${lineIndex + 1}`,
-          description: cleanText(line?.descriptif),
           quantity,
           unitPrice: Number(result?.pvTotal) || 0,
           option: isOption,
@@ -581,7 +509,6 @@ function buildStandRows(params: {
       meta,
       codeArticle: isOption ? "YQ-OPTION" : "YQ-STAND",
       designation: groupLabel,
-      description: "",
       quantity,
       unitPrice: Number(group?.pvTotal) || 0,
       option: isOption,
@@ -597,7 +524,6 @@ function buildStandRows(params: {
     lineNumber: 1,
     codeArticle: "YQ-STAND",
     designation: cleanText(meta.objet || dossier?.objet || "Stand"),
-    description: "",
     quantity,
     unitPrice: rowUnitFromTotal(mainTotal, quantity),
   });
@@ -736,17 +662,6 @@ function combineRows(
     numeroLigne: 1,
     codeArticle: option ? "YQ-OPTION" : "YQ-PRESTATION",
     designation: cleanText(designation),
-    description: rows
-      .map((row) => {
-        const title = row.standSection?.title;
-        const label =
-          title && title.toLocaleLowerCase("fr-FR") !== row.designation.toLocaleLowerCase("fr-FR")
-            ? `${title} — ${row.designation}`
-            : row.designation;
-        return [label, row.description].filter(Boolean).join(" : ");
-      })
-      .filter(Boolean)
-      .join(" | "),
     quantite: 1,
     prixUnitaireHT: amount,
     montantHT: amount,
@@ -854,7 +769,7 @@ export function makeSageQuoteCsv(params: {
   ]
     .map((value) => csvText(value, delimiter))
     .join(delimiter);
-  const commentLine = (text: string) =>
+  const sectionTitleLine = (text: string) =>
     ["L", "", "", "", "", "", defaultArticleCode, depotCode, text, "", "", "", "", "", "T", "", ""]
       .map((value) => csvText(value, delimiter))
       .join(delimiter);
@@ -885,14 +800,7 @@ export function makeSageQuoteCsv(params: {
         [9, 10, 11].includes(index) ? String(value) : csvText(value, delimiter),
       )
       .join(delimiter);
-    const description = cleanText(row.description);
-    return [
-      ...(sectionTitle ? [commentLine(sectionTitle)] : []),
-      articleLine,
-      ...(params.options?.includeDescriptions !== false && description
-        ? [commentLine(description)]
-        : []),
-    ];
+    return sectionTitle ? [sectionTitleLine(sectionTitle), articleLine] : [articleLine];
   });
   const lines = [header, pieceHeader, ...detailRows];
   return lines.join("\r\n") + "\r\n";

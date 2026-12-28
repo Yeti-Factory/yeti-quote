@@ -78,22 +78,16 @@ try {
   });
   const dataLines = csv.split("\r\n").filter(Boolean);
   assert.ok(dataLines.every((line) => line.split("\t").length === 17));
-  assert.equal(dataLines.filter((line) => line.startsWith("L\t")).length, 2);
+  assert.equal(dataLines.filter((line) => line.startsWith("L\t")).length, 1);
   const headerFields = dataLines[1].split("\t");
   assert.equal(headerFields[13], "REF-CLIENT");
   assert.equal(headerFields[14], "");
   assert.equal(headerFields[15], "Titre de l'offre");
   const articleFields = dataLines[2].split("\t");
-  const commentFields = dataLines[3].split("\t");
   assert.equal(articleFields[8], "REF-CLIENT");
   assert.equal(articleFields[14], "");
   assert.equal(articleFields[15], "");
-  assert.equal(commentFields[6], "ARTDIVERS");
-  assert.equal(commentFields[7], "");
-  assert.match(commentFields[8], /Structure : Structure aluminium/);
-  assert.equal(commentFields[9], "");
-  assert.equal(commentFields[14], "T");
-  assert.equal(commentFields[15], "");
+  assert.ok(!csv.includes("Structure aluminium"));
   assert.match(dataLines[2], /\t1\.000\t300\.00\t20\.00\t\t/);
 
   const encodedBlob = createSageCsvBlob("Été – 10 €");
@@ -233,7 +227,7 @@ try {
 
     const csv = makeSageQuoteCsv({
       ...pricedQuote,
-      options: { selectedLineNumbers: [1], includeDescriptions: false },
+      options: { selectedLineNumbers: [1] },
     });
     const article = csv
       .split("\r\n")
@@ -312,7 +306,6 @@ try {
     [
       ["Décors / Communication", "", "", "T"],
       ["Forfait", "3.000", "80.00", ""],
-      ["Éclairage de la vitrine", "", "", "T"],
       ["Forfait", "2.000", "100.00", ""],
       ["Pose", "", "", "T"],
       ["Forfait", "2.000", "150.00", ""],
@@ -326,12 +319,11 @@ try {
       .filter((row) => row[14] === "T")
       .every((row) => row[6] === "ARTDIVERS" && row[11] === "" && row[16] === ""),
   );
-  const withoutDescriptions = standFields({
+  const selectedSection = standFields({
     selectedRows: selectedStandRows.slice(0, 2).reverse(),
-    includeDescriptions: false,
   });
   assert.deepEqual(
-    withoutDescriptions.map((row) => [row[8], row[10], row[14]]),
+    selectedSection.map((row) => [row[8], row[10], row[14]]),
     [
       ["Décors / Communication", "", "T"],
       ["Forfait", "80.00", ""],
@@ -341,7 +333,6 @@ try {
   assert.deepEqual(
     standFields({
       selectedRows: selectedStandRows,
-      includeDescriptions: false,
       lineMode: "single_total",
     }).map((row) => row[8]),
     ["REF-CLIENT"],
