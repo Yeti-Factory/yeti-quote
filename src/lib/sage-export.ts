@@ -18,6 +18,12 @@ import { saveFileToDossierWorkspace } from "@/lib/dossier-workspace";
 import { isStandsOptionSection, isStandsTransportSection } from "@/lib/calculs/stands";
 import { commercialUnitPriceFor } from "@/lib/calculs/commercial-pricing";
 
+type SageStandSection = {
+  index: number;
+  title?: string;
+  articleIndex?: number;
+};
+
 export type SageExportRow = {
   reference: string;
   dateDevis: string;
@@ -36,6 +42,7 @@ export type SageExportRow = {
   tauxTVA: number;
   montantHT: number;
   option: string;
+  standSection?: SageStandSection;
 };
 
 export type SageExportOptions = {
@@ -181,6 +188,7 @@ function commonRowBase(params: {
   quantity: number;
   unitPrice: number;
   option?: boolean;
+  standSection?: SageStandSection;
 }): SageExportRow {
   const { dossier, meta, lineNumber, codeArticle, designation, description, quantity, unitPrice } =
     params;
@@ -204,6 +212,7 @@ function commonRowBase(params: {
     tauxTVA: 20,
     montantHT: (Number(quantity) || 0) * (Number(unitPrice) || 0),
     option: params.option ? "Oui" : "Non",
+    standSection: params.standSection,
   };
 }
 
@@ -265,6 +274,17 @@ function reconcileRowsToTotal(
 
 function renumberRows(rows: SageExportRow[]) {
   return rows.map((row, index) => ({ ...row, numeroLigne: index + 1 }));
+}
+
+function compareStandRows(first: SageExportRow, second: SageExportRow) {
+  const firstSection = first.standSection;
+  const secondSection = second.standSection;
+  return (
+    Number(first.option === "Oui") - Number(second.option === "Oui") ||
+    (firstSection?.index ?? Number.MAX_SAFE_INTEGER) -
+      (secondSection?.index ?? Number.MAX_SAFE_INTEGER) ||
+    (firstSection?.articleIndex ?? 0) - (secondSection?.articleIndex ?? 0)
+  );
 }
 
 function buildStandardRows(params: {
@@ -532,6 +552,7 @@ function buildStandRows(params: {
         quantity,
         unitPrice: Number(group?.pvTotal) || 0,
         option: isOption,
+        standSection: { index },
       });
       return;
     }
@@ -540,20 +561,16 @@ function buildStandRows(params: {
       section.lignes.forEach((line: any, lineIndex: number) => {
         const result = group?.lignes?.[lineIndex];
         if (result?.active === false) return;
-        const lineLabel = cleanText(line?.libelle || `Ligne ${lineIndex + 1}`);
-        const designation =
-          lineLabel.toLocaleLowerCase("fr-FR") === groupLabel.toLocaleLowerCase("fr-FR")
-            ? groupLabel
-            : `${groupLabel} — ${lineLabel}`;
         addCalculatedRow(isOption ? optionRows : mainRows, {
           dossier,
           meta,
           codeArticle: isOption ? "YQ-OPTION" : "YQ-STAND",
-          designation,
+          designation: cleanText(line?.libelle) || `Ligne ${lineIndex + 1}`,
           description: cleanText(line?.descriptif),
           quantity,
           unitPrice: Number(result?.pvTotal) || 0,
           option: isOption,
+          standSection: { index, title: groupLabel, articleIndex: lineIndex },
         });
       });
       return;
@@ -568,6 +585,7 @@ function buildStandRows(params: {
       quantity,
       unitPrice: Number(group?.pvTotal) || 0,
       option: isOption,
+      standSection: { index },
     });
   });
 
@@ -621,7 +639,11 @@ export function buildSageQuoteRowGroups(params: {
     const occurrences = new Map<string, number>();
     const rows = buildSageQuoteRows({ ...params, scenarioIndex });
     rows.forEach((row) => {
-      const baseKey = [row.codeArticle, row.option, row.designation].join("\u001f");
+      const baseKey = row.standSection
+        ? [row.codeArticle, row.standSection.index, row.standSection.articleIndex ?? ""].join(
+            "\u001f",
+          )
+        : [row.codeArticle, row.option, row.designation].join("\u001f");
       const occurrence = occurrences.get(baseKey) ?? 0;
       occurrences.set(baseKey, occurrence + 1);
       const key = `${baseKey}\u001f${occurrence}`;
@@ -692,7 +714,13 @@ export function buildSageQuoteRowGroups(params: {
     }
   });
 
-  return [...regularGroups, ...fixedGroups, ...optionGroups];
+  const rowGroups = [...regularGroups, ...fixedGroups, ...optionGroups];
+  if (dossierType === "stands") {
+    rowGroups.sort((first, second) =>
+      compareStandRows(first.variants[0].row, second.variants[0].row),
+    );
+  }
+  return rowGroups;
 }
 
 function combineRows(
@@ -709,13 +737,21 @@ function combineRows(
     codeArticle: option ? "YQ-OPTION" : "YQ-PRESTATION",
     designation: cleanText(designation),
     description: rows
-      .map((row) => [row.designation, row.description].filter(Boolean).join(" : "))
+      .map((row) => {
+        const title = row.standSection?.title;
+        const label =
+          title && title.toLocaleLowerCase("fr-FR") !== row.designation.toLocaleLowerCase("fr-FR")
+            ? `${title} — ${row.designation}`
+            : row.designation;
+        return [label, row.description].filter(Boolean).join(" : ");
+      })
       .filter(Boolean)
       .join(" | "),
     quantite: 1,
     prixUnitaireHT: amount,
     montantHT: amount,
     option: option ? "Oui" : "Non",
+    standSection: undefined,
   };
 }
 
@@ -753,7 +789,10 @@ export function prepareSageQuoteRows(params: {
   }));
   const lineMode = params.options?.lineMode ?? "detailed";
 
-  if (lineMode === "detailed") return renumberRows(commercialRows);
+  if (lineMode === "detailed") {
+    if (params.dossier?.type === "stands") commercialRows.sort(compareStandRows);
+    return renumberRows(commercialRows);
+  }
 
   const quoteReference = cleanText(params.meta.objet || params.dossier?.objet || "Prestation");
   if (lineMode === "single_total") {
@@ -815,7 +854,14 @@ export function makeSageQuoteCsv(params: {
   ]
     .map((value) => csvText(value, delimiter))
     .join(delimiter);
-  const detailRows = rows.flatMap((row) => {
+  const commentLine = (text: string) =>
+    ["L", "", "", "", "", "", defaultArticleCode, depotCode, text, "", "", "", "", "", "T", "", ""]
+      .map((value) => csvText(value, delimiter))
+      .join(delimiter);
+  const detailRows = rows.flatMap((row, index) => {
+    const section = row.standSection;
+    const sectionTitle =
+      section?.title && section.index !== rows[index - 1]?.standSection?.index ? section.title : "";
     const articleLine = [
       "L",
       "",
@@ -840,31 +886,13 @@ export function makeSageQuoteCsv(params: {
       )
       .join(delimiter);
     const description = cleanText(row.description);
-    if (params.options?.includeDescriptions === false || !description) return [articleLine];
-
-    const commentLine = [
-      "L",
-      "",
-      "",
-      "",
-      "",
-      "",
-      defaultArticleCode,
-      depotCode,
-      description,
-      "",
-      "",
-      "",
-      "",
-      "",
-      "T",
-      "",
-      "",
-    ]
-      .map((value) => csvText(value, delimiter))
-      .join(delimiter);
-
-    return [articleLine, commentLine];
+    return [
+      ...(sectionTitle ? [commentLine(sectionTitle)] : []),
+      articleLine,
+      ...(params.options?.includeDescriptions !== false && description
+        ? [commentLine(description)]
+        : []),
+    ];
   });
   const lines = [header, pieceHeader, ...detailRows];
   return lines.join("\r\n") + "\r\n";

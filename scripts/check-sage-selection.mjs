@@ -235,7 +235,9 @@ try {
       ...pricedQuote,
       options: { selectedLineNumbers: [1], includeDescriptions: false },
     });
-    const article = csv.split("\r\n").filter((line) => line.startsWith("L\t"));
+    const article = csv
+      .split("\r\n")
+      .filter((line) => line.startsWith("L\t") && line.split("\t")[14] !== "T");
     assert.equal(article.length, 1, type);
     assert.equal(
       Number(article[0].split("\t")[10]),
@@ -243,6 +245,107 @@ try {
       type,
     );
   }
+
+  const standPayload = {
+    quantites: [{ qty: 2 }, { qty: 3 }],
+    params: {
+      ...STANDS_DEFAULTS,
+      coef_marge_pct: 0,
+      frais_fixes_pct: 0,
+      commission_rapporteur_pct: 0,
+    },
+    sections: [
+      {
+        libelle: "Décors / Communication",
+        lignes: [
+          {
+            libelle: "Forfait",
+            descriptif: "Éclairage de la vitrine",
+            prixUnitaire: 80,
+            quantitesActives: [false, true],
+          },
+          {
+            libelle: "Forfait",
+            prixUnitaire: 100,
+            quantitesActives: [true, false],
+          },
+        ],
+      },
+      { libelle: "Pose", lignes: [{ libelle: "Forfait", prixUnitaire: 150 }] },
+      {
+        libelle: "Transport",
+        transportGlobal: true,
+        lignes: [{ libelle: "Livraison", prixUnitaire: 20 }],
+      },
+      {
+        libelle: "Options",
+        lignes: [{ libelle: "Écran", prixUnitaire: 25 }],
+      },
+    ],
+  };
+  const standQuote = {
+    ...params,
+    dossier: { ...params.dossier, type: "stands" },
+    payload: standPayload,
+    output: calculerStands(standPayload),
+  };
+  const standGroups = buildSageQuoteRowGroups(standQuote);
+  assert.deepEqual(
+    standGroups.map(({ designation, variants }) => [designation, variants.map((v) => v.quantity)]),
+    [
+      ["Forfait", [3]],
+      ["Forfait", [2]],
+      ["Forfait", [2, 3]],
+      ["Transport", [2, 3]],
+      ["Écran", [2, 3]],
+    ],
+  );
+  const selectedStandRows = standGroups.map(({ variants }) => variants[0].row);
+  const standFields = (options) =>
+    makeSageQuoteCsv({ ...standQuote, options })
+      .split("\r\n")
+      .filter((line) => line.startsWith("L\t"))
+      .map((line) => line.split("\t"));
+  const fields = standFields({ selectedRows: selectedStandRows });
+  assert.deepEqual(
+    fields.map((row) => [row[8], row[9], row[10], row[14]]),
+    [
+      ["Décors / Communication", "", "", "T"],
+      ["Forfait", "3.000", "80.00", ""],
+      ["Éclairage de la vitrine", "", "", "T"],
+      ["Forfait", "2.000", "100.00", ""],
+      ["Pose", "", "", "T"],
+      ["Forfait", "2.000", "150.00", ""],
+      ["Transport", "2.000", "20.00", ""],
+      ["Options", "", "", "T"],
+      ["Écran", "2.000", "25.00", ""],
+    ],
+  );
+  assert.ok(
+    fields
+      .filter((row) => row[14] === "T")
+      .every((row) => row[6] === "ARTDIVERS" && row[11] === "" && row[16] === ""),
+  );
+  const withoutDescriptions = standFields({
+    selectedRows: selectedStandRows.slice(0, 2).reverse(),
+    includeDescriptions: false,
+  });
+  assert.deepEqual(
+    withoutDescriptions.map((row) => [row[8], row[10], row[14]]),
+    [
+      ["Décors / Communication", "", "T"],
+      ["Forfait", "80.00", ""],
+      ["Forfait", "100.00", ""],
+    ],
+  );
+  assert.deepEqual(
+    standFields({
+      selectedRows: selectedStandRows,
+      includeDescriptions: false,
+      lineMode: "single_total",
+    }).map((row) => row[8]),
+    ["REF-CLIENT"],
+  );
 
   console.log("Sage selection export checks passed.");
 } finally {
