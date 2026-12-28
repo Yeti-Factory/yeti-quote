@@ -155,9 +155,15 @@ try {
           options: { lineMode },
         };
         const csv = makeSageQuoteCsv(params).trimEnd().split("\r\n");
-        const article = csv[2].split("\t");
-        assert.equal(article[11], vatExempt ? "0.00" : "20.00");
-        assert.equal(article[16], tax.sageCode);
+        const articles = csv
+          .slice(2)
+          .map((line) => line.split("\t"))
+          .filter((fields) => fields[0] === "L" && fields[14] !== "T");
+        assert.ok(articles.length > 0);
+        for (const article of articles) {
+          assert.equal(article[11], vatExempt ? "0.00" : "20.00");
+          assert.equal(article[16], tax.sageCode);
+        }
         // Do not trim records individually: empty trailing columns are significant.
         assert.ok(csv.slice(0, -1).every((line) => line.split("\t").length === 17));
         const selected = prepareSageQuoteRows({

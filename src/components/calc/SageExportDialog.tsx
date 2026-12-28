@@ -296,7 +296,7 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
             </div>
             <div className="flex items-end text-sm text-muted-foreground pb-1">
               Le fichier Sage contiendra {exportedRows.length} ligne
-              {exportedRows.length > 1 ? "s" : ""} de devis.
+              {exportedRows.length > 1 ? "s chiffrées" : " chiffrée"}.
             </div>
             <div className="sm:col-span-2 flex items-start gap-2 border-t pt-3">
               <Checkbox
@@ -309,7 +309,9 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
                   Ajouter les descriptifs sous forme de commentaires Sage
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  Décochez pour obtenir uniquement les lignes de prix, sans les textes détaillés.
+                  {dossier?.type === "stands" && lineMode === "detailed"
+                    ? "Les titres des groupes sont ajoutés automatiquement."
+                    : "Décochez pour omettre les textes détaillés."}
                 </p>
               </div>
             </div>
@@ -385,9 +387,19 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
                 </tr>
               </thead>
               <tbody>
-                {displayedGroups.map(({ group, variant, selected }) => {
+                {displayedGroups.flatMap(({ group, variant, selected }, index) => {
                   const row = applySageCommercialRounding([variant.row])[0];
-                  return (
+                  const section = row.standSection;
+                  const previousSection = displayedGroups[index - 1]?.variant.row.standSection;
+                  const titleRow = section?.title && section.index !== previousSection?.index && (
+                    <tr key={`stand-section-${section.index}`} className="border-t bg-muted/50">
+                      <th colSpan={5} className="px-3 py-2 text-left font-semibold">
+                        {section.title}
+                      </th>
+                    </tr>
+                  );
+                  return [
+                    titleRow,
                     <tr
                       key={group.key}
                       className={`${group.option ? "bg-amber-500/5 " : ""}border-t ${selected ? "" : "opacity-60"}`}
@@ -447,8 +459,8 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
                       <td className="px-3 py-2 text-right tabular-nums font-medium">
                         {fmtEUR(row.montantHT)}
                       </td>
-                    </tr>
-                  );
+                    </tr>,
+                  ];
                 })}
                 {rowGroups.length === 0 && (
                   <tr>
