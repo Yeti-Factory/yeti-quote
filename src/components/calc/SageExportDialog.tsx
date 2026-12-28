@@ -61,7 +61,6 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
   );
   const [depotCode, setDepotCode] = useState(() => getDefaultSageDepotCode());
   const [lineMode, setLineMode] = useState<SageLineMode>("detailed");
-  const [includeDescriptions, setIncludeDescriptions] = useState(true);
 
   useEffect(() => {
     if (!open) return;
@@ -138,9 +137,9 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
         payload,
         output,
         scenarioIndex: 0,
-        options: { selectedRows, lineMode, includeDescriptions },
+        options: { selectedRows, lineMode },
       }),
-    [dossier, includeDescriptions, lineMode, meta, output, payload, selectedRows],
+    [dossier, lineMode, meta, output, payload, selectedRows],
   );
   const totalHT = selectedRows.reduce((sum, row) => sum + row.montantHT, 0);
   const optionCount = rowGroups.filter((group) => group.option).length;
@@ -188,7 +187,6 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
           sageClientCode,
           defaultArticleCode,
           depotCode,
-          includeDescriptions,
           selectedRows,
           lineMode,
         },
@@ -298,23 +296,6 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
               Le fichier Sage contiendra {exportedRows.length} ligne
               {exportedRows.length > 1 ? "s chiffrées" : " chiffrée"}.
             </div>
-            <div className="sm:col-span-2 flex items-start gap-2 border-t pt-3">
-              <Checkbox
-                id="sage-include-descriptions"
-                checked={includeDescriptions}
-                onCheckedChange={(checked) => setIncludeDescriptions(checked === true)}
-              />
-              <div>
-                <Label htmlFor="sage-include-descriptions" className="cursor-pointer">
-                  Ajouter les descriptifs sous forme de commentaires Sage
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  {dossier?.type === "stands" && lineMode === "detailed"
-                    ? "Les titres des groupes sont ajoutés automatiquement."
-                    : "Décochez pour omettre les textes détaillés."}
-                </p>
-              </div>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -416,11 +397,6 @@ export function SageExportDialog({ dossier, meta, payload, output }: SageExportD
                           <span>{row.designation}</span>
                           {group.option && <Badge variant="outline">Option</Badge>}
                         </div>
-                        {row.description && (
-                          <div className="text-xs text-muted-foreground mt-1">
-                            {row.description}
-                          </div>
-                        )}
                       </td>
                       <td className="px-3 py-2 text-right">
                         {group.variants.length > 1 ? (
